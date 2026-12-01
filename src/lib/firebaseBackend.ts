@@ -25,6 +25,23 @@ function wrapAuth<T>(p: Promise<T>): Promise<T> {
   });
 }
 
+const HID_KEY = 'einkaufsapp-hid-';
+
+/** Listener, der sich nach einem Fehler (z. B. direkt nach dem Beitreten) selbst neu verbindet. */
+function resilient(start: (onErr: (e: unknown) => void) => Unsub): Unsub {
+  let unsub: Unsub = () => undefined;
+  let stopped = false;
+  let attempt = 0;
+  const connect = () => {
+    unsub = start(() => {
+      if (stopped) return;
+      attempt = Math.min(attempt + 1, 6);
+      setTimeout(() => { if (!stopped) connect(); }, 500 * attempt);
+    });
+  };
+  connect();
+  return () => { stopped = true; unsub(); };
+}
 const debug = typeof location !== 'undefined' && location.search.includes('debug');
 
 export class FirebaseBackend implements Backend {
@@ -55,30 +72,25 @@ export class FirebaseBackend implements Backend {
   }
   async signOut() {
     const u = this.auth.currentUser;
-    if (u) await deleteDoc(doc(this.db, 'users', u.uid)).catch(() => undefined);
+    if (u) this.setLocalHid(u.uid, null);
     await signOut(this.auth);
   }
 
+  // Welcher Haushalt zu diesem Gerät gehört, merkt sich das Gerät selbst.
+  // Ob man (noch) Mitglied ist, entscheidet der Haushalt selbst (siehe watchHousehold).
+  private hidListeners = new Set<(hid: string | null) => void>();
+  private setLocalHid(uid: string, hid: string | null) {
+    try {
+      if (hid) localStorage.setItem(HID_KEY + uid, hid); else localStorage.removeItem(HID_KEY + uid);
+    } catch { /* privater Modus */ }
+    this.hidListeners.forEach((l) => l(hid));
+  }
   watchHouseholdId(uid: string, cb: (hid: string | null) => void): Unsub {
-    // Direkt nach der Anmeldung kann der erste Zugriff noch ohne Anmeldedaten ankommen.
-    // Dann nicht aufgeben, sondern kurz warten und neu verbinden.
-    let unsub: Unsub = () => undefined;
-    let stopped = false;
-    let attempt = 0;
-    const connect = () => {
-      unsub = onSnapshot(doc(this.db, 'users', uid), (s) => {
-        attempt = 0;
-        cb((s.data()?.householdId as string) ?? null);
-      }, (e) => {
-        if (debug) console.log('DBG users-listener-error', e.code);
-        if (stopped) return;
-        attempt++;
-        if (attempt > 8) { cb(null); return; }
-        setTimeout(() => { if (!stopped) connect(); }, Math.min(500 * attempt, 3000));
-      });
-    };
-    connect();
-    return () => { stopped = true; unsub(); };
+    let stored: string | null = null;
+    try { stored = localStorage.getItem(HID_KEY + uid); } catch { /* egal */ }
+    queueMicrotask(() => cb(stored));
+    this.hidListeners.add(cb);
+    return () => this.hidListeners.delete(cb);
   }
   async createHousehold(user: User, name: string) {
     if (debug) console.log('DBG create start', user.uid);
@@ -89,7 +101,7 @@ export class FirebaseBackend implements Backend {
       places: DEFAULT_PLACES, selectedStores: [], maxStores: 2, createdAt: serverTimestamp(),
     });
     await setDoc(doc(this.db, 'invites', code), { hid: ref.id, createdBy: user.uid, createdAt: serverTimestamp() });
-    await setDoc(doc(this.db, 'users', user.uid), { householdId: ref.id });
+    this.setLocalHid(user.uid, ref.id);
     if (debug) console.log('DBG create done', ref.id);
     return ref.id;
   }
@@ -99,12 +111,13 @@ export class FirebaseBackend implements Backend {
     if (!inv || !inv.exists()) throw new FriendlyError('Diesen Einladungscode gibt es nicht.');
     const hid = inv.data().hid as string;
     saveName(user.name);
+    if (debug) console.log('DBG join update household', hid);
     await updateDoc(doc(this.db, 'households', hid), {
       members: arrayUnion(user.uid),
       [`memberNames.${user.uid}`]: user.name,
       joinCode: c,
     });
-    await setDoc(doc(this.db, 'users', user.uid), { householdId: hid });
+    this.setLocalHid(user.uid, hid);
     if (debug) console.log('DBG join done', hid);
     return hid;
   }
@@ -113,16 +126,34 @@ export class FirebaseBackend implements Backend {
       members: arrayRemove(user.uid),
       [`memberNames.${user.uid}`]: deleteField(),
     }).catch(() => undefined);
-    await deleteDoc(doc(this.db, 'users', user.uid));
+    this.setLocalHid(user.uid, null);
   }
   watchHousehold(hid: string, cb: (h: Household | null) => void): Unsub {
-    return onSnapshot(doc(this.db, 'households', hid), (s) => {
-      const d = s.data();
-      cb(d ? {
-        id: hid, name: d.name, code: d.code ?? '', members: d.members ?? [], memberNames: d.memberNames ?? {},
-        places: d.places ?? DEFAULT_PLACES, selectedStores: d.selectedStores ?? [], maxStores: d.maxStores ?? 2,
-      } : null);
-    }, () => cb(null));
+    const ref = doc(this.db, 'households', hid);
+    let unsub: Unsub = () => undefined;
+    let stopped = false;
+    let misses = 0;
+    const uid = () => this.auth.currentUser?.uid ?? '';
+    const gone = () => {
+      // Erst nach mehreren Versuchen aufgeben: kurz nach dem Beitreten können Antworten veraltet sein
+      misses++;
+      if (misses >= 4) { this.setLocalHid(uid(), null); cb(null); return; }
+      unsub();
+      setTimeout(() => { if (!stopped) connect(); }, 800 * misses);
+    };
+    const connect = () => {
+      unsub = onSnapshot(ref, (s) => {
+        const d = s.data();
+        if (!d || !(d.members ?? []).includes(uid())) { if (!s.metadata.fromCache) gone(); return; }
+        misses = 0;
+        cb({
+          id: hid, name: d.name, code: d.code ?? '', members: d.members ?? [], memberNames: d.memberNames ?? {},
+          places: d.places ?? DEFAULT_PLACES, selectedStores: d.selectedStores ?? [], maxStores: d.maxStores ?? 2,
+        });
+      }, (e) => { if (debug) console.log('DBG household-error', e.code); if (!stopped) gone(); });
+    };
+    connect();
+    return () => { stopped = true; unsub(); };
   }
   async updateHousehold(hid: string, patch: Partial<Household>) {
     await updateDoc(doc(this.db, 'households', hid), patch as Record<string, never>);
@@ -136,9 +167,9 @@ export class FirebaseBackend implements Backend {
   }
 
   watchItems(hid: string, cb: (items: ItemDoc[]) => void): Unsub {
-    return onSnapshot(collection(this.db, 'households', hid, 'items'), (s) => {
+    return resilient((onErr) => onSnapshot(collection(this.db, 'households', hid, 'items'), (s) => {
       cb(s.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<ItemDoc, 'id'>) })).sort((a, b) => a.createdAt - b.createdAt));
-    });
+    }, onErr));
   }
   async addItems(hid: string, uid: string, items: { name: string; qty: number; unit: ItemDoc['unit'] }[]) {
     const batch = writeBatch(this.db);
@@ -157,7 +188,7 @@ export class FirebaseBackend implements Backend {
     await batch.commit();
   }
   watchPrices(hid: string, cb: (p: KnownPrice[]) => void): Unsub {
-    return onSnapshot(collection(this.db, 'households', hid, 'prices'), (s) => cb(s.docs.map((d) => d.data() as KnownPrice)));
+    return resilient((onErr) => onSnapshot(collection(this.db, 'households', hid, 'prices'), (s) => cb(s.docs.map((d) => d.data() as KnownPrice)), onErr));
   }
   async setPrice(hid: string, key: string, p: KnownPrice | null) {
     const ref = doc(this.db, 'households', hid, 'prices', key);

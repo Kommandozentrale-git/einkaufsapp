@@ -15,8 +15,12 @@ const APP_BASE = process.env.APP_BASE ?? '/einkaufsapp/';
 const BASE = `http://localhost:${PORT}${APP_BASE}?emulator=127.0.0.1&debug`;
 const url = (q = '', hash = '') => BASE + q + hash;
 
-const server = spawn('npx', ['vite', 'preview', '--port', String(PORT), '--strictPort'], { cwd: path.join(dir, '..', '..'), stdio: 'pipe' });
+const server = spawn(process.execPath, [path.join(dir, '..', '..', 'node_modules', 'vite', 'bin', 'vite.js'), 'preview', '--port', String(PORT), '--strictPort'], { cwd: path.join(dir, '..', '..'), stdio: 'pipe' });
+let serverExited = false;
+server.on('exit', () => { serverExited = true; });
+await new Promise((r) => setTimeout(r, 800));
 for (let i = 0; ; i++) {
+  if (serverExited) throw new Error(`Port ${PORT} ist belegt oder der Testserver startet nicht`);
   try { if ((await fetch(`http://localhost:${PORT}${APP_BASE}`)).ok) break; } catch { /* startet noch */ }
   if (i > 60) throw new Error('Server startet nicht');
   await new Promise((r) => setTimeout(r, 250));
@@ -64,7 +68,14 @@ await step('Haushalt anlegen', async () => {
   await page.getByLabel('Dein Name').fill('Uwe');
   await page.getByRole('button', { name: 'Haushalt anlegen' }).click();
   // Der Emulator übersetzt die Regeln beim ersten Zugriff, das kann dauern
-  await page.getByRole('heading', { name: 'Einkaufsliste' }).waitFor({ timeout: 40000 });
+  try { await page.getByRole('heading', { name: 'Einkaufsliste' }).waitFor({ timeout: 40000 }); }
+  catch (e) {
+    for (const c of ['users', 'households', 'invites']) {
+      const r = await fetch(`http://127.0.0.1:8080/v1/projects/demo-einkauf/databases/(default)/documents/${c}`, { headers: { Authorization: 'Bearer owner' } });
+      console.log('EMU', c, (await r.text()).replace(/\s+/g, ' ').slice(0, 600));
+    }
+    throw e;
+  }
 });
 
 await step('Leere Liste mit Hinweis', async () => {
@@ -303,7 +314,7 @@ await step('Keine Fehler in der Konsole', async () => {
 
 await browser.close();
 server.kill();
-if (failed) console.log(logs.filter((l) => /DBG|STATE/.test(l)).slice(-60).join('\n'));
+if (failed) console.log(logs.filter((l) => /DBG/.test(l)).join('\n'));
 console.log(results.join('\n'));
 console.log(failed ? `\n${failed} Test(s) fehlgeschlagen` : `\nAlle ${results.length} Tests bestanden`);
 process.exit(failed ? 1 : 0);

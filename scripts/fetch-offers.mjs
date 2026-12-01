@@ -77,7 +77,7 @@ export function mapOffer(r, term) {
     to: vd.to ? String(vd.to).slice(0, 10) : undefined,
     image: r.id ? `https://mg2de.b-cdn.net/api/v1/offers/${r.id}/images/default/0/small.webp` : undefined,
     coupon: couponMatch ? true : undefined,
-    couponHint: couponMatch ? couponHint(couponMatch[0], advertiser) : undefined,
+    couponHint: couponMatch ? couponHint(text, advertiser) : undefined,
     terms: [term],
   };
 }
@@ -89,7 +89,7 @@ function couponHint(match, chain) {
   if (m.includes('payback')) return 'mit Payback';
   if (m.includes('rewe bonus')) return 'mit Rewe Bonus';
   if (m.includes('deutschlandcard')) return 'mit DeutschlandCard';
-  if (m.includes('app')) return `nur mit ${chain}-App`;
+  if (/\bapp\b|app-preis/.test(m)) return `nur mit ${normalizeChain(chain)}-App`;
   return 'nur mit App/Karte';
 }
 

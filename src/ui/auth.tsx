@@ -27,6 +27,7 @@ export function WelcomeScreen({ backend, user, initialCode }: { backend: Backend
       if (mode === 'join') await backend.joinHousehold(u, code);
       else await backend.createHousehold(u, hhName.trim() || `Haushalt ${u.name}`);
     } catch (err) {
+      if (location.search.includes('debug')) console.log('DBG welcome-error', (err as { code?: string }).code, String(err));
       setError(msg(err));
     } finally {
       setBusy(false);
