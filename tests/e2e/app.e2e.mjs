@@ -1,0 +1,309 @@
+// End-to-End-Test der gebauten App im lokalen Modus (ohne Firebase) mit Test-Angeboten.
+import { createRequire } from 'node:module';
+const { chromium, devices } = createRequire(import.meta.url)('playwright');
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import assert from 'node:assert/strict';
+
+const dir = path.dirname(fileURLToPath(import.meta.url));
+const fixtures = path.join(dir, '..', 'fixtures');
+const shots = process.env.SHOTS;
+const PORT = 4179;
+const APP_BASE = process.env.APP_BASE ?? '/einkaufsapp/';
+const BASE = `http://localhost:${PORT}${APP_BASE}?emulator=127.0.0.1&debug`;
+const url = (q = '', hash = '') => BASE + q + hash;
+
+const server = spawn('npx', ['vite', 'preview', '--port', String(PORT), '--strictPort'], { cwd: path.join(dir, '..', '..'), stdio: 'pipe' });
+for (let i = 0; ; i++) {
+  try { if ((await fetch(`http://localhost:${PORT}${APP_BASE}`)).ok) break; } catch { /* startet noch */ }
+  if (i > 60) throw new Error('Server startet nicht');
+  await new Promise((r) => setTimeout(r, 250));
+}
+
+const browser = await chromium.launch();
+let failed = 0;
+const results = [];
+async function step(name, fn) {
+  try { await fn(); results.push(`✓ ${name}`); }
+  catch (e) { failed++; try { if (shots) await page.screenshot({ path: path.join(shots, `fehler-${failed}.png`) }); } catch {} results.push(`✗ ${name}\n   ${String(e.message).split('\n').slice(0, 4).join('\n   ')}`); }
+}
+
+async function newPhone(device, ctxOpts = {}) {
+  const ctx = await browser.newContext({ ...devices[device], locale: 'de-DE', ...ctxOpts });
+  ctx.setDefaultTimeout(10000);
+  await ctx.route('**/data/offers/*.json', (route) => {
+    const f = path.join(fixtures, path.basename(new URL(route.request().url()).pathname));
+    if (fs.existsSync(f)) route.fulfill({ path: f, contentType: 'application/json' }); else route.fulfill({ status: 404, body: '' });
+  });
+  return ctx;
+}
+const shot = async (page, name) => { if (shots) await page.screenshot({ path: path.join(shots, `${name}.png`) }); };
+const errors = [];
+const logs = [];
+
+const ctx = await newPhone('iPhone 13');
+const page = await ctx.newPage();
+page.on('pageerror', (e) => { errors.push(e.message); console.log('PAGEERROR', e.message, e.stack?.slice(0, 400)); });
+page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); logs.push('UWE ' + m.text().slice(0, 200)); });
+
+await step('Startseite: Name und Haushalt, keine E-Mail', async () => {
+  await page.goto(url());
+  await page.getByRole('heading', { name: 'Einkauf' }).waitFor();
+  assert.equal(await page.locator('input[type=email], input[type=password]').count(), 0);
+  await shot(page, '01-start');
+});
+
+await step('Ohne Namen kommt ein Hinweis', async () => {
+  await page.getByRole('button', { name: 'Haushalt anlegen' }).click();
+  await page.getByRole('alert').filter({ hasText: 'Namen' }).waitFor();
+});
+
+await step('Haushalt anlegen', async () => {
+  await page.getByLabel('Dein Name').fill('Uwe');
+  await page.getByRole('button', { name: 'Haushalt anlegen' }).click();
+  // Der Emulator übersetzt die Regeln beim ersten Zugriff, das kann dauern
+  await page.getByRole('heading', { name: 'Einkaufsliste' }).waitFor({ timeout: 40000 });
+});
+
+await step('Leere Liste mit Hinweis', async () => {
+  await page.getByText('Die Liste ist leer.').waitFor();
+  await shot(page, '03-leer');
+});
+
+await step('Mehrere Artikel per Satz mit Mengen', async () => {
+  await page.getByLabel('Artikel hinzufügen').fill('2 Liter Milch, ein Pack Kaffee, 500 g Hackfleisch und Butter und Klopapier');
+  await page.getByRole('button', { name: 'Hinzufügen', exact: true }).click();
+  await page.getByTestId('item').nth(4).waitFor();
+  const names = await page.locator('.item-name').allInnerTexts();
+  assert.deepEqual(names, ['Milch', 'Kaffee', 'Hackfleisch', 'Butter', 'Klopapier']);
+  const qtys = await page.getByTestId('qty').allInnerTexts();
+  assert.deepEqual(qtys, ['2', '1', '500', '1', '1']);
+});
+
+await step('Angebots-Hinweis an Artikeln', async () => {
+  await page.locator('.badge').first().waitFor();
+  const badge = await page.getByTestId('item').nth(1).locator('.badge').innerText();
+  assert.match(badge, /Kaufland Haßfurt · 4,99/);
+  const butter = await page.getByTestId('item').nth(3).locator('.badge').innerText();
+  assert.match(butter, /mit App\/Coupon/);
+  await shot(page, '04-liste');
+});
+
+await step('Menge mit Plus und Minus ändern', async () => {
+  const row = page.getByTestId('item').nth(0);
+  await row.getByRole('button', { name: 'mehr' }).click();
+  await page.waitForFunction(() => document.querySelectorAll('[data-testid="qty"]')[0]?.textContent === '2,5');
+  await row.getByRole('button', { name: 'weniger' }).click();
+  await row.getByRole('button', { name: 'weniger' }).click();
+  await page.waitForFunction(() => document.querySelectorAll('[data-testid="qty"]')[0]?.textContent === '1,5');
+  await row.getByRole('button', { name: 'mehr' }).click();
+  await page.waitForFunction(() => document.querySelectorAll('[data-testid="qty"]')[0]?.textContent === '2');
+});
+
+await step('Gleicher Artikel wird zusammengeführt', async () => {
+  await page.getByLabel('Artikel hinzufügen').fill('1 Liter Milch');
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => document.querySelectorAll('[data-testid="qty"]')[0]?.textContent === '3');
+  assert.equal(await page.getByTestId('item').count(), 5);
+});
+
+await step('Einheit umstellen', async () => {
+  await page.getByTestId('item').nth(4).getByLabel('Einheit').selectOption('Rolle');
+  await page.waitForFunction(() => document.querySelectorAll('select.unit')[4]?.value === 'Rolle');
+  await page.getByTestId('item').nth(4).getByLabel('Einheit').selectOption('Pck');
+});
+
+await step('Name antippen und ändern', async () => {
+  await page.getByRole('button', { name: 'Klopapier', exact: true }).click();
+  await page.getByLabel('Name ändern').fill('Toilettenpapier');
+  await page.keyboard.press('Enter');
+  await page.getByRole('button', { name: 'Toilettenpapier', exact: true }).waitFor();
+});
+
+await step('Sparen: bester Vorschlag mit Kosten und Ersparnis', async () => {
+  await page.getByRole('button', { name: 'Sparen', exact: true }).click();
+  const best = page.getByTestId('best-plan');
+  await best.waitFor();
+  const t = await best.innerText();
+  // Milch 3 l: Lidl 3x0,89=2,67 ; Kaffee Kaufland 4,99 ; Hack Kaufland 3,99 ; Butter Lidl 1,79
+  assert.match(t, /Lidl Haßfurt \+ Kaufland Haßfurt|Kaufland Haßfurt \+ Lidl Haßfurt/);
+  assert.match(t, /13,44/);
+  await page.getByText('Hier spart ihr am meisten').waitFor();
+  await page.getByText('Ohne Preis (1)').waitFor();
+  await shot(page, '05-sparen');
+});
+
+await step('Eigenen Preis eintragen', async () => {
+  await page.getByLabel('Preis für Toilettenpapier').fill('3,49');
+  await page.getByRole('button', { name: 'OK' }).click();
+  await page.getByText('Ohne Preis').waitFor({ state: 'detached' });
+  assert.match(await page.getByTestId('best-plan').innerText(), /16,93/);
+});
+
+await step('Max. 1 Geschäft', async () => {
+  await page.getByRole('button', { name: 'max. 1 Geschäft' }).click();
+  await page.waitForFunction(() => !document.querySelector('[data-testid="best-plan"] h2')?.textContent?.includes('+'));
+  await page.getByRole('button', { name: 'max. 2 Geschäfte' }).click();
+  await page.waitForFunction(() => document.querySelector('[data-testid="best-plan"] h2')?.textContent?.includes('+'));
+});
+
+await step('Geschäfte wählen führt zur Tour', async () => {
+  await page.getByRole('button', { name: 'Diese Geschäfte wählen' }).click();
+  await page.getByRole('heading', { name: 'Einkaufstour' }).waitFor();
+  assert.equal(await page.getByTestId('stop').count(), 2);
+  const kaufland = await page.getByTestId('stop').filter({ hasText: 'Kaufland' }).innerText();
+  assert.match(kaufland, /Kaffee/);
+  assert.match(kaufland, /Hackfleisch/);
+  const anywhere = await page.getByTestId('stop-anywhere').innerText();
+  assert.match(anywhere, /Toilettenpapier/);
+  const href = await page.getByTestId('stop').first().getByRole('link', { name: 'Route' }).getAttribute('href');
+  assert.match(href, /^https:\/\/maps\.apple\.com\/\?q=/);
+  await shot(page, '06-tour');
+});
+
+await step('In der Tour abhaken', async () => {
+  await page.getByRole('button', { name: 'Kaffee abhaken' }).click();
+  await page.getByRole('button', { name: 'Kaffee abhaken' }).waitFor({ state: 'detached' });
+  await page.getByText('1 erledigt').waitFor();
+});
+
+await step('Neuen Ort hinzufügen (Angebote folgen)', async () => {
+  await page.getByRole('button', { name: 'Mehr', exact: true }).click();
+  await page.getByRole('heading', { name: 'Orte' }).waitFor();
+  await page.getByLabel('Postleitzahl').fill('97080');
+  await page.getByLabel('Ortsname').fill('Würzburg');
+  await page.getByRole('button', { name: 'Hinzufügen', exact: true }).click();
+  await page.getByText('Würzburg', { exact: false }).first().waitFor();
+  await page.getByRole('button', { name: 'Sparen', exact: true }).click();
+  await page.getByText('Angebote für Würzburg werden vorbereitet').waitFor();
+  await page.getByRole('button', { name: 'Mehr', exact: true }).click();
+  await page.getByRole('button', { name: 'Würzburg entfernen' }).click();
+});
+
+let code = '';
+await step('Haushaltscode in den Einstellungen', async () => {
+  await page.getByRole('button', { name: 'Mehr', exact: true }).click();
+  code = (await page.getByTestId('household-code').innerText()).trim();
+  assert.match(code, /^[A-Z0-9]{8}$/);
+  await shot(page, '07-einstellungen');
+});
+
+await step('Liste wird live auf zweitem Tab aktualisiert', async () => {
+  const p2 = await ctx.newPage();
+  await p2.goto(url('', '#liste'));
+  await p2.getByTestId('item').first().waitFor();
+  await page.getByRole('button', { name: /^Liste/ }).click();
+  await page.getByLabel('Artikel hinzufügen').fill('Bananen');
+  await page.keyboard.press('Enter');
+  await p2.getByRole('button', { name: 'Bananen', exact: true }).waitFor({ timeout: 5000 });
+  await p2.close();
+});
+
+let anna;
+await step('Freundin (Android) tritt per Einladungslink bei und sieht die Liste', async () => {
+  const actx = await newPhone('Pixel 7');
+  anna = await actx.newPage();
+  anna.on('pageerror', (e) => errors.push(e.message)); anna.on('console', (m) => logs.push('ANNA ' + m.text().slice(0, 200))); 
+  await anna.goto(url('&beitreten=' + code));
+  assert.equal(await anna.getByLabel('Haushaltscode').inputValue(), code);
+  await anna.getByLabel('Dein Name').fill('Anna');
+  await shot(anna, '02-beitreten');
+  await anna.getByRole('button', { name: 'Beitreten' }).click();
+  try { await anna.getByRole('button', { name: 'Bananen', exact: true }).waitFor({ timeout: 30000 }); }
+  catch (e) { if (shots) await anna.screenshot({ path: path.join(shots, 'anna-fehler.png') }); console.log('ANNA', (await anna.locator('body').innerText()).slice(0, 300)); throw e; }
+  await anna.getByRole('button', { name: 'Mehr', exact: true }).click();
+  await anna.getByText('Mitglieder: Uwe, Anna').waitFor();
+});
+
+await step('Synchronisierung iPhone ↔ Android in beide Richtungen', async () => {
+  await anna.getByRole('button', { name: /^Liste/ }).click();
+  await anna.getByLabel('Artikel hinzufügen').fill('3 Flaschen Apfelsaft');
+  await anna.keyboard.press('Enter');
+  await page.getByRole('button', { name: 'Apfelsaft', exact: true }).waitFor({ timeout: 5000 });
+  await page.getByRole('button', { name: 'Bananen abhaken' }).click();
+  await anna.getByRole('button', { name: 'Bananen wieder offen' }).waitFor({ timeout: 5000 });
+  await anna.getByRole('button', { name: 'Apfelsaft löschen' }).click();
+  await page.getByRole('button', { name: 'Apfelsaft', exact: true }).waitFor({ state: 'detached', timeout: 5000 });
+});
+
+await step('Freund mit eigenem Haushalt sieht nichts von euch', async () => {
+  const mctx = await newPhone('Galaxy S9+');
+  const max = await mctx.newPage();
+  await max.goto(url());
+  await max.getByLabel('Dein Name').fill('Max');
+  await max.getByRole('button', { name: 'Haushalt anlegen' }).click();
+  await max.getByText('Die Liste ist leer.').waitFor();
+  await max.getByLabel('Artikel hinzufügen').fill('Bier');
+  await max.keyboard.press('Enter');
+  await max.getByRole('button', { name: 'Bier', exact: true }).waitFor();
+  await page.waitForTimeout(1500);
+  assert.equal(await page.getByRole('button', { name: 'Bier', exact: true }).count(), 0);
+  await max.getByRole('button', { name: 'Mehr', exact: true }).click();
+  assert.notEqual((await max.getByTestId('household-code').innerText()).trim(), code);
+  await mctx.close();
+});
+
+await step('Falscher Code wird abgelehnt', async () => {
+  const fctx = await newPhone('iPhone 13');
+  const f = await fctx.newPage();
+  await f.goto(url());
+  await f.getByLabel('Dein Name').fill('Fremd');
+  await f.getByRole('tab', { name: 'Mit Code beitreten' }).click();
+  await f.getByLabel('Haushaltscode').fill('FALSCH12');
+  await f.getByRole('button', { name: 'Beitreten' }).click();
+  await f.getByRole('alert').filter({ hasText: 'gibt es nicht' }).waitFor();
+  await fctx.close();
+});
+
+await step('Neuer Code: alter Code geht nicht mehr', async () => {
+  await page.getByRole('button', { name: 'Mehr', exact: true }).click();
+  await page.getByRole('button', { name: 'Neuen Code erzeugen' }).click();
+  await page.getByRole('button', { name: 'Neuen Code erzeugen' }).click();
+  await page.waitForFunction((old) => document.querySelector('[data-testid="household-code"]')?.textContent !== old, code);
+  const fctx = await newPhone('iPhone 13');
+  const f = await fctx.newPage();
+  await f.goto(url('&beitreten=' + code));
+  await f.getByLabel('Dein Name').fill('Fremd');
+  await f.getByRole('button', { name: 'Beitreten' }).click();
+  await f.getByRole('alert').filter({ hasText: 'gibt es nicht' }).waitFor();
+  await fctx.close();
+});
+
+await step('Abmelden und mit Code auf neuem Handy wieder hinein', async () => {
+  code = (await page.getByTestId('household-code').innerText()).trim();
+  await page.getByRole('button', { name: 'Auf diesem Gerät abmelden' }).click();
+  await page.getByText(code).first().waitFor();
+  await page.getByRole('button', { name: 'Abmelden', exact: true }).click();
+  await page.getByRole('heading', { name: 'Einkauf' }).waitFor();
+  await page.getByRole('tab', { name: 'Mit Code beitreten' }).click();
+  await page.getByLabel('Haushaltscode').fill(code);
+  await page.getByRole('button', { name: 'Beitreten' }).click();
+  await page.getByRole('button', { name: /^Liste/ }).click();
+  await page.getByRole('button', { name: 'Bananen', exact: true }).waitFor();
+});
+
+await step('Android-Handy: Layout ohne seitliches Scrollen', async () => {
+  await anna.getByRole('button', { name: /^Liste/ }).click();
+  await anna.getByLabel('Artikel hinzufügen').fill('2 Liter Vollmilch, 10 Eier, eine Packung Spülmaschinentabs');
+  await anna.keyboard.press('Enter');
+  for (const tab of ['Liste', 'Sparen', 'Tour', 'Mehr']) {
+    await anna.getByRole('button', { name: new RegExp('^' + tab) }).click();
+    await anna.waitForTimeout(400);
+    const overflow = await anna.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    assert.ok(overflow <= 0, `${tab}: ${overflow}px zu breit`);
+    await shot(anna, `09-android-${tab.toLowerCase()}`);
+  }
+});
+
+await step('Keine Fehler in der Konsole', async () => {
+  assert.deepEqual(errors.filter((e) => !/favicon|404|ERR_TUNNEL/i.test(e)), []);
+});
+
+await browser.close();
+server.kill();
+if (failed) console.log(logs.filter((l) => /DBG|STATE/.test(l)).slice(-60).join('\n'));
+console.log(results.join('\n'));
+console.log(failed ? `\n${failed} Test(s) fehlgeschlagen` : `\nAlle ${results.length} Tests bestanden`);
+process.exit(failed ? 1 : 0);

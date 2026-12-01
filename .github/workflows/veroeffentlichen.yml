@@ -1,0 +1,63 @@
+name: Testen, Angebote holen und veröffentlichen
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '17 3 * * *'      # täglich nachts: alle Orte komplett neu
+    - cron: '*/30 5-21 * * *' # tagsüber alle 30 Minuten: nur neue Orte und Artikel
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: veroeffentlichen
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - name: Angebote holen
+        if: github.event_name != 'push'
+        run: node scripts/fetch-offers.mjs
+        env:
+          ONLY_NEW: ${{ github.event.schedule == '*/30 5-21 * * *' && '1' || '0' }}
+      - name: Angebote speichern
+        if: github.event_name != 'push'
+        run: |
+          git config user.name "angebote-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add public/data/offers
+          if git diff --cached --quiet; then echo "Keine neuen Angebote"; else
+            git commit -m "Angebote aktualisiert"
+            git pull --rebase origin main
+            git push
+          fi
+      - name: Prüfen und testen
+        run: npm run check && npm test
+      - name: Bauen
+        run: npm run build
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

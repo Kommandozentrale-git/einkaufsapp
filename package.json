@@ -1,0 +1,26 @@
+{
+  "name": "einkaufsapp",
+  "version": "1.0.0",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "test": "vitest run",
+    "check": "tsc -p .",
+    "test:rules": "firebase emulators:exec --only firestore --project demo-einkauf \"node tests/rules/rules.test.mjs\"",
+    "test:e2e": "vite build && firebase emulators:exec --only auth,firestore --project demo-einkauf \"node tests/e2e/app.e2e.mjs\""
+  },
+  "dependencies": {
+    "firebase": "^10.14.1",
+    "preact": "^10.24.3"
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "^3.0.4",
+    "@preact/preset-vite": "^2.9.1",
+    "firebase-tools": "^13.29.1",
+    "typescript": "^5.6.3",
+    "vite": "^5.4.11",
+    "vitest": "^2.1.8"
+  },
+  "type": "module",
+  "private": true
+}

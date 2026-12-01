@@ -1,0 +1,22 @@
+import { createRequire } from 'node:module';
+import { spawn } from 'node:child_process';
+const { chromium, devices } = createRequire(import.meta.url)('playwright');
+const server = spawn('npx', ['vite', 'preview', '--port', '4179', '--strictPort'], { cwd: '/home/claude/kommandozentrale-git.github.io/app' });
+for (let i = 0; i < 60; i++) { try { if ((await fetch('http://localhost:4179/einkaufsapp/')).ok) break; } catch {} await new Promise(r => setTimeout(r, 250)); }
+const b = await chromium.launch(); const c = await b.newContext({ ...devices['iPhone 13'] }); const p = await c.newPage();
+p.on('console', m => console.log(Date.now()%100000, 'console', m.type(), m.text().slice(0, 300)));
+p.on('pageerror', e => console.log('pageerror', e.message));
+await p.goto('http://localhost:4179/einkaufsapp/?emulator=127.0.0.1&debug');
+await p.getByLabel('Dein Name').fill('X');
+await p.getByRole('button', { name: 'Haushalt anlegen' }).click();
+await p.waitForTimeout(12000); console.log('HID-STATE', await p.evaluate(() => 1)); console.log(Date.now()%100000, 'AFTER', (await p.locator('body').innerText()).slice(0, 300));
+await p.getByLabel('Artikel hinzufügen').fill('Milch');
+await p.keyboard.press('Enter');
+await p.waitForTimeout(1500);
+const p2 = await c.newPage();
+p2.on('console', m => console.log('p2console', m.type(), m.text().slice(0, 300)));
+await p2.goto('http://localhost:4179/einkaufsapp/?emulator=127.0.0.1#liste');
+await p2.waitForTimeout(5000);
+console.log('BODY1', (await p.locator('body').innerText()).slice(0, 200));
+console.log('BODY2', (await p2.locator('body').innerText()).slice(0, 200));
+await b.close(); server.kill();

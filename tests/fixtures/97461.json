@@ -1,0 +1,5 @@
+{"plz":"97461","updatedAt":"2026-12-01T04:00:00.000Z","offers":[
+ {"id":"5","title":"Weihenstephan Frische Vollmilch","price":0.99,"oldPrice":1.19,"packSize":"1 l","chain":"Edeka","to":"2099-12-31"},
+ {"id":"6","title":"Dallmayr Prodomo Kaffee","price":5.49,"oldPrice":7.99,"chain":"Edeka","to":"2099-12-31"},
+ {"id":"7","title":"Freiland-Eier Gr. M 10er","price":2.29,"oldPrice":2.99,"chain":"Netto","to":"2099-12-31"}
+]}

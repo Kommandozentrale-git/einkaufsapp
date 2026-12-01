@@ -1,0 +1,90 @@
+// Gemeinsame Schnittstelle für Daten und Anmeldung. Firebase im Betrieb, lokaler Speicher für Tests und Vorschau.
+import type { Unit } from './parser';
+import type { Place, KnownPrice } from './savings';
+
+export interface User { uid: string; name: string }
+
+export interface Household {
+  id: string;
+  name: string;
+  code: string;
+  members: string[];
+  memberNames: Record<string, string>;
+  places: Place[];
+  selectedStores: string[];
+  maxStores: number;
+}
+
+export interface ItemDoc {
+  id: string;
+  name: string;
+  qty: number;
+  unit: Unit;
+  done: boolean;
+  addedBy: string;
+  createdAt: number;
+}
+
+export type Unsub = () => void;
+
+export interface Backend {
+  readonly mode: 'firebase' | 'local';
+  /** Angemeldetes Gerät (anonym, ohne E-Mail). */
+  onAuth(cb: (u: User | null) => void): Unsub;
+  /** Meldet das Gerät anonym an und merkt sich den Namen. */
+  start(name: string): Promise<User>;
+  /** Meldet dieses Gerät ab. Mit dem Haushaltscode kommt man wieder hinein. */
+  signOut(): Promise<void>;
+
+  watchHouseholdId(uid: string, cb: (hid: string | null) => void): Unsub;
+  createHousehold(user: User, name: string): Promise<string>;
+  joinHousehold(user: User, code: string): Promise<string>;
+  /** Erzeugt einen neuen Haushaltscode, der alte gilt danach nicht mehr. */
+  renewCode(hid: string, uid: string, oldCode: string): Promise<string>;
+  leaveHousehold(user: User, hid: string): Promise<void>;
+  watchHousehold(hid: string, cb: (h: Household | null) => void): Unsub;
+  updateHousehold(hid: string, patch: Partial<Pick<Household, 'name' | 'places' | 'selectedStores' | 'maxStores'>>): Promise<void>;
+
+  watchItems(hid: string, cb: (items: ItemDoc[]) => void): Unsub;
+  addItems(hid: string, uid: string, items: { name: string; qty: number; unit: Unit }[]): Promise<void>;
+  updateItem(hid: string, id: string, patch: Partial<Omit<ItemDoc, 'id'>>): Promise<void>;
+  deleteItems(hid: string, ids: string[]): Promise<void>;
+
+  watchPrices(hid: string, cb: (p: KnownPrice[]) => void): Unsub;
+  setPrice(hid: string, key: string, p: KnownPrice | null): Promise<void>;
+
+  /** Meldet Orte und Suchbegriffe an den täglichen Angebotsabruf. */
+  requestOffers(plz: string, terms: string[]): Promise<void>;
+}
+
+export const DEFAULT_PLACES: Place[] = [
+  { plz: '97461', name: 'Hofheim i. UFr.', active: true },
+  { plz: '97437', name: 'Haßfurt', active: true },
+];
+
+export function randomCode(len = 8): string {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const bytes = new Uint8Array(len);
+  crypto.getRandomValues(bytes);
+  return [...bytes].map((b) => alphabet[b % alphabet.length]).join('');
+}
+
+export class FriendlyError extends Error {}
+
+export const NAME_KEY = 'einkaufsapp-name';
+export function savedName(): string {
+  try { return localStorage.getItem(NAME_KEY) ?? ''; } catch { return ''; }
+}
+export function saveName(n: string) {
+  try { localStorage.setItem(NAME_KEY, n); } catch { /* egal */ }
+}
+
+export function friendlyAuthError(code: string): string {
+  switch (code) {
+    case 'auth/operation-not-allowed':
+    case 'auth/admin-restricted-operation': return 'Die Anmeldung ist in Firebase noch nicht freigeschaltet (Anonym aktivieren).';
+    case 'auth/too-many-requests': return 'Zu viele Versuche. Bitte kurz warten.';
+    case 'auth/network-request-failed': return 'Keine Internetverbindung.';
+    default: return 'Das hat nicht geklappt. Bitte noch einmal versuchen.';
+  }
+}
