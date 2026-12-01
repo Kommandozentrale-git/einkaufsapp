@@ -145,22 +145,24 @@ function ItemRow({ it, backend, hid, savings }: { it: ItemDoc; backend: Backend;
         ) : (
           <button class="item-name" onClick={() => !it.done && setEditing(true)}>{it.name}</button>
         )}
+        <div class="item-sub">
         {best && !it.done && (
-          <span class={`badge ${best[1].offer.coupon ? 'coupon' : ''}`}>
-            <IconTag size={13} /> {best[0]} · {euro(best[1].cost)}{best[1].offer.coupon ? ' · mit App/Coupon' : ''}
-          </span>
-        )}
-      </div>
-      {!it.done && (
-        <div class="qty" aria-label="Menge">
-          <button class="qbtn" aria-label="weniger" onClick={() => setQty(it.qty - step)}><IconMinus size={16} /></button>
-          <span class="qval" data-testid="qty">{it.qty.toLocaleString('de-DE', { maximumFractionDigits: 2 })}</span>
-          <select class="unit" aria-label="Einheit" value={it.unit} onChange={(e) => backend.updateItem(hid, it.id, { unit: e.currentTarget.value as Unit })}>
-            {UNITS.map((u) => <option key={u} value={u}>{u}</option>)}
-          </select>
-          <button class="qbtn" aria-label="mehr" onClick={() => setQty(it.qty + step)}><IconPlus size={16} /></button>
+            <span class={`badge ${best[1].offer.coupon ? 'coupon' : ''}`}>
+              <IconTag size={13} /> {best[0]} · {euro(best[1].cost)}{best[1].offer.coupon ? ' · mit App/Coupon' : ''}
+            </span>
+          )}
+          {!it.done && (
+            <div class="qty" aria-label="Menge">
+              <button class="qbtn" aria-label="weniger" onClick={() => setQty(it.qty - step)}><IconMinus size={16} /></button>
+              <span class="qval" data-testid="qty">{it.qty.toLocaleString('de-DE', { maximumFractionDigits: 2 })}</span>
+              <select class="unit" aria-label="Einheit" value={it.unit} onChange={(e) => backend.updateItem(hid, it.id, { unit: e.currentTarget.value as Unit })}>
+                {UNITS.map((u) => <option key={u} value={u}>{u}</option>)}
+              </select>
+              <button class="qbtn" aria-label="mehr" onClick={() => setQty(it.qty + step)}><IconPlus size={16} /></button>
+            </div>
+          )}
         </div>
-      )}
+      </div>
       <button class="iconbtn ghost" aria-label={`${it.name} löschen`} onClick={() => backend.deleteItems(hid, [it.id])}><IconTrash size={18} /></button>
     </li>
   );

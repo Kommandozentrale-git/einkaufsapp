@@ -215,3 +215,9 @@ input.plz { width: 92px; flex: none; }
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 .code-input { letter-spacing: .2em; font-weight: 700; text-transform: uppercase; font-size: 20px; }
+.item-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; width: 100%; }
+.item-sub .qty { order: -1; }
+.item-sub .badge { white-space: normal; }
+.item .check { align-self: flex-start; margin-top: 2px; }
+.item .iconbtn.ghost { align-self: flex-start; }
+.unit { min-width: 38px; }
