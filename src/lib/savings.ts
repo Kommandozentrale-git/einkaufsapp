@@ -115,7 +115,7 @@ const SYNONYMS: Record<string, string[]> = {
 };
 
 /** Wörter im Angebot, die eine ganz andere Art Produkt anzeigen (Geräte, Babynahrung …), außer der Artikel nennt sie selbst. */
-const KIND_WORDS = new Set(['feuchtes', 'kuehltonne', 'zahnbuerste', 'toaster', 'kocher', 'maschine', 'spender', 'halter', 'milupa', 'hipp', 'bebivita', 'alete', 'knusperkringel', 'quetschie', 'gutschein', 'kalender', 'tasse', 'becher-set', 'dekoration', 'deko']);
+const KIND_WORDS = new Set(['feuchtes', 'kuehltonne', 'zahnbuerste', 'toaster', 'kocher', 'maschine', 'spender', 'halter', 'milupa', 'hipp', 'bebivita', 'alete', 'knusperkringel', 'quetschie', 'gutschein', 'kalender', 'tasse', 'becher-set', 'dekoration', 'deko', 'schoko', 'krokant', 'brezel', 'praline', 'riegel', 'keks', 'gebaeck', 'spekulatius', 'lebkuchen', 'marzipan', 'muellermilch', 'milka', 'laugenstange', 'balls', 'destilliert', 'mizellen', 'shake', 'likoer', 'socke', 'gratin', 'auflauf', 'sauce', 'sosse', 'suppe', 'dessert', 'pizza']);
 
 /** Vorsilben bzw. Wörter, die aus dem Grundwort etwas anderes machen. */
 const OTHER_THING = new Set(['butter', 'wachtel', 'lauch', 'kau', 'hunde', 'katzen', 'kokos', 'mandel', 'hafer', 'soja', 'reis', 'kondens', 'sonnen', 'creme', 'kraeuter', 'knoblauch', 'tomatenmark', 'trink', 'leber', 'kinder', 'baby', 'brat', 'toaster', 'zahn', 'gesichts', 'handwasch', 'koerper', 'duft', 'wein', 'essig', 'eis', 'puder', 'gelier', 'kandis', 'apfel', 'speise', 'fleisch', 'gemuese', 'nudel', 'senf', 'paprika']);
@@ -133,7 +133,9 @@ export function offerMatchesItem(offer: Offer, itemName: string): boolean {
   const tokens = [...new Set([...raw, ...raw.map((t) => stem(t))])];
   // Der Markenname zählt nicht als Produkt: "Hof-Milch Raclette-Scheiben" ist keine Milch
   const brandWords = new Set(normalize(offer.brand ?? '').split(' ').filter(Boolean));
-  const productRaw = raw.filter((t) => !brandWords.has(t));
+  // „Puffreis mit Schokolade“ ist Puffreis: was nach „mit“/„in“ kommt, ist nur Zutat
+  const cut = raw.findIndex((t, i) => i > 0 && (t === 'mit' || t === 'in'));
+  const productRaw = (cut > 0 ? raw.slice(0, cut) : raw).filter((t) => !brandWords.has(t));
   const productTokens = [...new Set([...productRaw, ...productRaw.map((t) => stem(t))])];
   // Genau das Wort (auch Mehrzahl) oder ein zusammengesetztes Wort, das dieselbe Sache ist ("Vollmilch" ja, "Buttermilch" nein)
   // Mehrzahl ja ("Tomaten"), aber kein "Toaster" für "Toast"
@@ -145,7 +147,9 @@ export function offerMatchesItem(offer: Offer, itemName: string): boolean {
   const exactHit = productRaw.some((t) => !isPrefixPart(t) && heads.some((h) => t === h || plural(t) === h || plural(t) === plural(h)));
   let headHit = exactHit;
   // Marke ist zugleich die Produktart ("Coca-Cola Original Taste" ist Cola), solange kein anderes Produktwort dabei ist
-  if (!headHit && raw.some((t) => heads.includes(t) && !isPrefixPart(t)) && !productRaw.some((t) => t.length >= 4 && isItemWord(t))) headHit = true;
+  // (auch nicht als Wortende: „Hof-Milch Käsescheiben“ ist Käse)
+  const hasOtherItem = (t: string) => { if (isItemWord(t)) return true; for (let j = 4; j < t.length - 2; j++) if (isItemWord(t.slice(0, j))) return true; return false; };
+  if (!headHit && raw.some((t) => heads.includes(t) && !isPrefixPart(t)) && productRaw.filter((t) => t.length >= 4 && !FILLER_WORDS.has(t)).length <= 1 && !productRaw.some((t) => t.length >= 4 && hasOtherItem(t))) headHit = true;
   if (!headHit) {
     const comp = productRaw.filter((t) => heads.some((h) => t.endsWith(h) && t.length > h.length));
     headHit = comp.some((t) => {

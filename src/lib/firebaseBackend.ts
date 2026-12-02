@@ -157,7 +157,7 @@ export class FirebaseBackend implements Backend {
         misses = 0;
         cb({
           id: hid, name: d.name, code: d.code ?? '', members: d.members ?? [], memberNames: d.memberNames ?? {},
-          places: d.places ?? DEFAULT_PLACES, selectedStores: d.selectedStores ?? [], maxStores: d.maxStores ?? 2, history: d.history ?? {}, shopOrder: d.shopOrder ?? {},
+          places: d.places ?? DEFAULT_PLACES, selectedStores: d.selectedStores ?? [], maxStores: d.maxStores ?? 2, history: d.history ?? {}, shopOrder: d.shopOrder ?? {}, spend: d.spend ?? {}, budget: d.budget ?? null, inStore: d.inStore ?? null,
         });
       }, (e) => { if (debug) console.log('DBG household-error', e.code); if (!stopped) gone(); });
     };
@@ -166,6 +166,12 @@ export class FirebaseBackend implements Backend {
   }
   async updateHousehold(hid: string, patch: Partial<Household>) {
     await updateDoc(doc(this.db, 'households', hid), patch as Record<string, never>);
+  }
+  async bump(hid: string, set: Record<string, unknown>, inc: Record<string, number> = {}) {
+    const patch: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(set)) patch[k] = v === null ? deleteField() : v;
+    for (const [k, v] of Object.entries(inc)) patch[k] = increment(v);
+    if (Object.keys(patch).length) await updateDoc(doc(this.db, 'households', hid), patch as Record<string, never>).catch(() => undefined);
   }
   async renewCode(hid: string, uid: string, oldCode: string, ownCode?: string) {
     const code = await this.freeCode(ownCode);

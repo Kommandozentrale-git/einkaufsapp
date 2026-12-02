@@ -15,6 +15,10 @@ import { IconCart, IconCheck, IconMic, IconMinus, IconPlus, IconSend, IconTag, I
 import { soonDeal, soonText } from '../lib/upcoming';
 import { ShopMode } from './shopMode';
 import { FavDeals } from './favDeals';
+import { DueCard, InStoreBanner, RecipeHint, RecipeSheet, WhoChip, recipeFor, useMulti } from './extras';
+import { setDone } from '../lib/bought';
+import type { RecipeHit } from '../lib/recipes';
+import type { ComponentChildren } from 'preact';
 
 const vibrate = (ms = 12) => { try { navigator.vibrate?.(ms); } catch { /* nicht unterstützt */ } };
 
@@ -34,6 +38,10 @@ export function ListTab({ backend, user, household, items, savings, toast, offer
   const featFavDeals = useFeature('favhinweis') && useFeature('favoriten');
   const featSoon = useFeature('warten');
   const [shopping, setShopping] = useState(false);
+  const showWho = useMulti(household);
+  const featRecipe = useFeature('rezept');
+  const [recipe, setRecipe] = useState<{ hit: RecipeHit; replace?: string } | null>(null);
+  const [recipeHint, setRecipeHint] = useState<{ hit: RecipeHit; name: string } | null>(null);
   const [pickId, setPickId] = useState<string | null>(null);
   const featPick = useFeature('produktwahl');
   const picking = items.find((i) => i.id === pickId) ?? null;
@@ -73,11 +81,28 @@ export function ListTab({ backend, user, household, items, savings, toast, offer
     toast(parsed.length === 1 ? `${parsed[0].name} hinzugefügt` : `${parsed.length} Artikel hinzugefügt`);
   };
 
+  const addText = async (raw: string) => {
+    const hit = featRecipe ? recipeFor(raw.trim()) : null;
+    if (hit?.explicit) { setRecipe({ hit }); return; }
+    const parsed = parseShoppingText(raw);
+    await add(raw);
+    setRecipeHint(hit && parsed.length === 1 ? { hit, name: parsed[0].name } : null);
+  };
+  const addRecipe = async (list: { name: string; qty: number; unit: Unit }[]) => {
+    const replace = recipe?.replace;
+    setRecipe(null); setRecipeHint(null);
+    if (replace) { const old = open.find((i) => i.name.toLowerCase() === replace.toLowerCase()); if (old) await backend.deleteItems(household.id, [old.id]); }
+    const fresh = list.filter((i) => !open.some((o) => o.name.toLowerCase() === i.name.toLowerCase()));
+    for (const i of list) { const o = open.find((x) => x.name.toLowerCase() === i.name.toLowerCase() && x.unit === i.unit); if (o) await backend.updateItem(household.id, o.id, { qty: round2(o.qty + i.qty) }); }
+    if (fresh.length) await backend.addItems(household.id, user.uid, applyPrefs(fresh, household, offers));
+    toast(`${list.length} Zutaten hinzugefügt`);
+  };
+
   const submit = async (e: Event) => {
     e.preventDefault();
     const t = text;
     setText('');
-    await add(t);
+    await addText(t);
   };
 
   const mic = () => {
@@ -91,7 +116,7 @@ export function ListTab({ backend, user, household, items, savings, toast, offer
     micDenied().then((d) => { if (d) { blocked = true; setMicBlocked(true); setDictating('Mikrofon ist nicht freigegeben'); recRef.current?.stop(); } });
     const r = listen({
       onText: (t) => setLive(t),
-      onEnd: (t) => { setListening(false); setLive(''); recRef.current = null; if (t.trim()) add(t); },
+      onEnd: (t) => { setListening(false); setLive(''); recRef.current = null; if (t.trim()) addText(t); },
       onNothing: () => { setListening(false); setLive(''); recRef.current = null; if (isIOS() && !blocked) rememberSpeechFailed(); fallback(); },
       onError: (m, code) => {
         setListening(false); setLive(''); recRef.current = null;
@@ -135,7 +160,7 @@ export function ListTab({ backend, user, household, items, savings, toast, offer
           )}
         </div>
       </header>
-      {shopping && <ShopMode backend={backend} household={household} items={items} savings={savings} vibrate={vibrate} onClose={() => setShopping(false)} />}
+      {shopping && <ShopMode backend={backend} household={household} user={user} items={items} savings={savings} vibrate={vibrate} onClose={() => setShopping(false)} />}
 
       <form class="addbar" onSubmit={(e) => { setDictating(''); submit(e); }}>
         <input
@@ -175,10 +200,15 @@ export function ListTab({ backend, user, household, items, savings, toast, offer
         </div>
       )}
 
+      <InStoreBanner household={household} user={user} />
+      {recipeHint && <RecipeHint hit={recipeHint.hit} onClose={() => setRecipeHint(null)} onOpen={() => { setRecipe({ hit: recipeHint.hit, replace: recipeHint.name }); setRecipeHint(null); }} />}
+      {recipe && <RecipeSheet hit={recipe.hit} onClose={() => setRecipe(null)} onAdd={addRecipe} />}
       {featFavDeals && <FavDeals backend={backend} user={user} household={household} items={items} offers={offers} toast={toast} />}
 
+      <DueCard household={household} items={items} onAdd={(name, qty, unit) => { backend.addItems(household.id, user.uid, [{ name, qty, unit }]); toast(`${name} hinzugefügt`); }} />
+
       <ul class="items" aria-label="Offene Artikel">
-        {open.map((it) => <ItemRow key={it.id} it={it} backend={backend} hid={household.id} savings={savings} stores={household.selectedStores.length ? household.selectedStores : (savings?.plans[0]?.stores ?? [])} soon={soonFor(it)} onPick={featPick ? () => setPickId(it.id) : undefined} />)}
+        {open.map((it) => <ItemRow key={it.id} it={it} backend={backend} hid={household.id} savings={savings} stores={household.selectedStores.length ? household.selectedStores : (savings?.plans[0]?.stores ?? [])} soon={soonFor(it)} onPick={featPick ? () => setPickId(it.id) : undefined} onToggle={(i) => setDone(backend, household, i, !i.done, savings)} extra={showWho ? <WhoChip it={it} household={household} backend={backend} /> : null} />)}
       </ul>
 
       {done.length > 0 && (
@@ -188,7 +218,7 @@ export function ListTab({ backend, user, household, items, savings, toast, offer
             <button class="link" onClick={clearDone}>Erledigte löschen</button>
           </div>
           <ul class="items done">
-            {done.map((it) => <ItemRow key={it.id} it={it} backend={backend} hid={household.id} savings={null} />)}
+            {done.map((it) => <ItemRow key={it.id} it={it} backend={backend} hid={household.id} savings={null} onToggle={(i) => setDone(backend, household, i, !i.done, savings)} />)}
           </ul>
         </section>
       )}
@@ -212,7 +242,7 @@ export function ListTab({ backend, user, household, items, savings, toast, offer
   );
 }
 
-function ItemRow({ it, backend, hid, savings, onPick, soon, stores = [] }: { it: ItemDoc; backend: Backend; hid: string; savings: SavingsResult | null; onPick?: () => void; soon?: string; stores?: string[] }) {
+function ItemRow({ it, backend, hid, savings, onPick, soon, stores = [], onToggle, extra }: { it: ItemDoc; backend: Backend; hid: string; savings: SavingsResult | null; onPick?: () => void; soon?: string; stores?: string[]; onToggle: (i: ItemDoc) => void; extra?: ComponentChildren }) {
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(it.name);
   const analysis = savings?.analyses.find((a) => a.item.id === it.id);
@@ -231,7 +261,7 @@ function ItemRow({ it, backend, hid, savings, onPick, soon, stores = [] }: { it:
 
   return (
     <li class={`item ${it.done ? 'is-done' : ''}`} data-testid="item">
-      <button class={`check ${it.done ? 'on' : ''}`} aria-label={it.done ? `${it.name} wieder offen` : `${it.name} abhaken`} onClick={() => backend.updateItem(hid, it.id, { done: !it.done })}>
+      <button class={`check ${it.done ? 'on' : ''}`} aria-label={it.done ? `${it.name} wieder offen` : `${it.name} abhaken`} onClick={() => onToggle(it)}>
         {it.done && <IconCheck size={16} />}
       </button>
       <div class="item-main">
@@ -264,6 +294,7 @@ function ItemRow({ it, backend, hid, savings, onPick, soon, stores = [] }: { it:
               <button class="qbtn" aria-label="mehr" onClick={() => setQty(it.qty + step)}><IconPlus size={16} /></button>
             </div>
           )}
+          {!it.done && extra}
         </div>
       </div>
       <button class="iconbtn ghost" aria-label={`${it.name} löschen`} onClick={() => backend.deleteItems(hid, [it.id])}><IconTrash size={18} /></button>

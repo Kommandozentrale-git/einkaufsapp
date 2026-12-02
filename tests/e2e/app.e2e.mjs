@@ -105,6 +105,9 @@ await step('Angebots-Hinweis an Artikeln', async () => {
 
 await step('Menge mit Plus und Minus ändern', async () => {
   const row = page.getByTestId('item').nth(0);
+  // erst warten, bis die Liste fertig gerendert ist (Angebote kommen nach)
+  await page.waitForFunction(() => document.querySelectorAll('[data-testid="qty"]')[0]?.textContent === '2');
+  await page.waitForTimeout(300);
   await row.getByRole('button', { name: 'mehr' }).click();
   await page.waitForFunction(() => document.querySelectorAll('[data-testid="qty"]')[0]?.textContent === '2,5');
   await row.getByRole('button', { name: 'weniger' }).click();
@@ -233,6 +236,36 @@ await step('Sprache bleibt stumm: Ausweg über Tastatur-Diktat, wird gemerkt', a
 });
 
 let code = '';
+await step('Bausteine: Einkaufsmodus, Rezept → Zutaten, Monatsübersicht, Kundenkarte', async () => {
+  await page.getByRole('button', { name: /^Liste/ }).click();
+  await page.getByTestId('shop-start').click();
+  const shop = page.getByRole('dialog', { name: 'Einkaufen' });
+  await shop.getByTestId('shop-item').first().waitFor();
+  await shop.getByRole('button', { name: 'Einkauf beenden' }).click();
+  await page.getByLabel('Artikel hinzufügen').fill('Lasagne für 6');
+  await page.keyboard.press('Enter');
+  const sheet = page.getByRole('dialog', { name: 'Zutaten für Lasagne' });
+  await sheet.getByTestId('persons').filter({ hasText: '6' }).waitFor();
+  await sheet.getByLabel('Zwiebeln').uncheck();
+  await sheet.getByRole('button', { name: /Zutaten auf die Liste/ }).click();
+  await v1row('Lasagneplatten').waitFor();
+  assert.equal(await v1row('Zwiebeln').count(), 0);
+  await v1row('Lasagneplatten').getByRole('button', { name: 'Lasagneplatten abhaken' }).click();
+  await page.getByRole('button', { name: /^Sparen/ }).click();
+  await page.getByTestId('budget').getByText(/\d+ Artikel abgehakt/).waitFor();
+  await page.getByRole('button', { name: /^Mehr/ }).click();
+  await page.getByTestId('cards').getByRole('button', { name: '+ Karte hinzufügen' }).click();
+  const add = page.getByRole('dialog', { name: 'Kundenkarte hinzufügen' });
+  await add.getByRole('button', { name: 'Payback', exact: true }).click();
+  await add.getByLabel('Kartennummer').fill('4006381333931');
+  await add.getByRole('button', { name: 'Speichern' }).click();
+  await add.waitFor({ state: 'detached', timeout: 20000 });
+  await page.getByTestId('cards').getByRole('button', { name: 'Payback' }).click();
+  await page.getByRole('dialog', { name: 'Karte Payback' }).locator('svg').first().waitFor();
+  await page.getByRole('dialog', { name: 'Karte Payback' }).getByRole('button', { name: 'Schließen' }).click();
+  await page.getByRole('button', { name: /^Liste/ }).click();
+});
+
 await step('Haushaltscode in den Einstellungen', async () => {
   await page.getByRole('button', { name: 'Mehr', exact: true }).click();
   code = (await page.getByTestId('household-code').innerText()).trim();

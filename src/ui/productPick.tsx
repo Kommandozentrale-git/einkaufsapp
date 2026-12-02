@@ -25,13 +25,19 @@ export function ProductSheet({ it, offers, backend, hid, onClose, pref }: { it: 
     [offers, it.name, it.qty, it.unit],
   );
   const [detail, setDetail] = useState<StoreOffer | null>(null);
+  // Grundpreis-Vergleich: günstigster Preis je kg/l (gleiche Einheit) markieren, auf Wunsch danach sortieren
+  const featRef = useFeature('grundpreis');
+  const [byRef, setByRef] = useState(false);
+  const refUnit = (() => { const c = new Map<string, number>(); for (const m of matches) if (m.o.refPrice && m.o.refUnit) c.set(m.o.refUnit, (c.get(m.o.refUnit) ?? 0) + 1); return [...c.entries()].sort((a, b) => b[1] - a[1])[0]?.[0]; })();
+  const withRef = refUnit ? matches.filter((m) => m.o.refUnit === refUnit && m.o.refPrice) : [];
+  const bestRef = featRef && withRef.length > 1 ? Math.min(...withRef.map((m) => m.o.refPrice!)) : null;
   const stores = [...new Set(matches.map((m) => m.o.store))].sort();
   // Eingetragene Sorte/Marke: passende Angebote zuerst
   const noteWords = normalize(note).split(' ').filter((w) => w.length >= 3);
   const fits = (o: StoreOffer) => noteWords.length > 0 && noteWords.some((w) => normalize(`${o.brand ?? ''} ${o.title}`).includes(w));
   const nq = normalize(q);
   const shown = matches.filter((m) => (!store || m.o.store === store) && (!nq || normalize(`${m.o.brand ?? ''} ${m.o.title} ${m.o.packSize ?? ''}`).includes(nq)))
-    .sort((a, b) => Number(fits(b.o)) - Number(fits(a.o)));
+    .sort((a, b) => Number(fits(b.o)) - Number(fits(a.o)) || (byRef && bestRef !== null ? (a.o.refUnit === refUnit && a.o.refPrice ? a.o.refPrice : 1e9) - (b.o.refUnit === refUnit && b.o.refPrice ? b.o.refPrice : 1e9) : 0));
   const close = () => {
     if ((note.trim() || '') !== (it.note ?? '')) {
       backend.updateItem(hid, it.id, { note: note.trim() });
@@ -75,6 +81,12 @@ export function ProductSheet({ it, offers, backend, hid, onClose, pref }: { it: 
                 {stores.map((s) => <button key={s} class={`chip ${store === s ? 'on' : ''}`} onClick={() => setStore(s)}>{s}</button>)}
               </div>
             )}
+            {bestRef !== null && (
+              <div class="segmented small" role="group" aria-label="Sortieren">
+                <button class={!byRef ? 'on' : ''} aria-pressed={!byRef} onClick={() => setByRef(false)}>Günstigster Preis</button>
+                <button class={byRef ? 'on' : ''} aria-pressed={byRef} onClick={() => setByRef(true)}>Preis je {refUnit}</button>
+              </div>
+            )}
             <ul class="picklist">
               {it.pick && (
                 <li><button class="pick auto" onClick={() => choose(null)}><span class="pick-main"><strong>Automatisch</strong><span class="muted small">immer das günstigste passende Angebot</span></span></button></li>
@@ -87,6 +99,7 @@ export function ProductSheet({ it, offers, backend, hid, onClose, pref }: { it: 
                       {o.image ? <img src={o.image} alt="" loading="lazy" width={48} height={48} onError={(e) => { e.currentTarget.style.visibility = 'hidden'; }} /> : <span class="pick-img" />}
                       <span class="pick-main">
                         <strong>{o.title}</strong>
+                        {bestRef !== null && o.refUnit === refUnit && o.refPrice === bestRef && <span class="ref-best" data-testid="ref-best">Bester Preis je {refUnit}</span>}
                         <span class="muted small">{o.store}{o.packSize ? ` · ${o.packSize}` : ''}{o.refPrice && o.refUnit ? ` · ${euro(o.refPrice)}/${o.refUnit}` : ''}{o.coupon ? ` · ${o.couponHint ?? 'mit App/Karte'}` : ''}</span>
                       </span>
                       <span class="pick-price">{euro(cost)}{o.oldPrice ? <s>{euro(o.oldPrice)}</s> : null}</span>
