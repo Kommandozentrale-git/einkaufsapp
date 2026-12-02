@@ -1,0 +1,93 @@
+// Baustein „Kassenbon einlesen“ (Versuch): Bon fotografieren, erkannte Artikel prüfen, Preise als eure Normalpreise übernehmen.
+import { useRef, useState } from 'preact/hooks';
+import type { Backend, Household } from '../lib/backend';
+import { APP_ROOT } from '../lib/offers';
+import { parseReceipt, prettyName, readReceiptText, type Receipt } from '../lib/receipt';
+import { euro, priceKey, round2 } from '../lib/savings';
+import { IconCamera } from './icons';
+
+interface Row { on: boolean; name: string; price: number; qty: number }
+
+export function ReceiptCard({ backend, household, toast }: { backend: Backend; household: Household; toast: (m: string) => void }) {
+  const [busy, setBusy] = useState('');
+  const [rows, setRows] = useState<Row[] | null>(null);
+  const [rec, setRec] = useState<Receipt | null>(null);
+  const [rawText, setRawText] = useState('');
+  const [chain, setChain] = useState('');
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  const onPhoto = async (e: Event) => {
+    const input = e.currentTarget as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file) return;
+    setBusy('Bon wird gelesen …');
+    try {
+      const text = await readReceiptText(file, APP_ROOT, (p) => setBusy(`Bon wird gelesen … ${Math.round(p * 100)} %`));
+      const r = parseReceipt(text);
+      setRawText(text);
+      setRec(r);
+      setChain(r.chain ?? '');
+      setRows(r.lines.map((l) => ({ on: true, name: prettyName(l.text), price: l.price, qty: l.qty })));
+    } catch {
+      toast('Der Bon konnte nicht gelesen werden. Bitte noch einmal mit mehr Licht versuchen.');
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const save = async () => {
+    if (!rows) return;
+    const chosen = rows.filter((r) => r.on && r.name.trim() && r.price > 0);
+    for (const r of chosen) {
+      const unitPrice = round2(r.price / Math.max(1, r.qty));
+      await backend.setPrice(household.id, priceKey(r.name), { name: r.name.trim(), price: unitPrice, unit: 'Stk' });
+    }
+    toast(`${chosen.length} ${chosen.length === 1 ? 'Preis' : 'Preise'}${chain ? ` von ${chain}` : ''} übernommen`);
+    setRows(null);
+    setRec(null);
+  };
+
+  const set = (i: number, patch: Partial<Row>) => setRows((rs) => rs && rs.map((r, k) => (k === i ? { ...r, ...patch } : r)));
+  const sum = rows ? round2(rows.filter((r) => r.on).reduce((s, r) => s + r.price, 0)) : 0;
+
+  return (
+    <section class="card stack" aria-label="Kassenbon einlesen">
+      <h2>Kassenbon einlesen <span class="tag try">Versuch</span></h2>
+      <p class="muted small">Fotografiert den Bon. Die Preise werden eure Normalpreise, damit die App genauer rechnet, wie viel ihr spart. Die Erkennung läuft auf dem Handy, nichts wird hochgeladen. Beim ersten Mal lädt sie ca. 11 MB.</p>
+      {!rows && (
+        <button class="btn primary big-btn" onClick={() => fileRef.current?.click()} disabled={!!busy}>
+          <IconCamera /> {busy || 'Bon fotografieren'}
+        </button>
+      )}
+      <input ref={fileRef} type="file" accept="image/*" capture="environment" hidden onChange={onPhoto} aria-label="Foto vom Kassenbon" data-testid="receipt-photo" />
+      {rows && (
+        <div class="stack" role="group" aria-label="Erkannte Artikel">
+          {rows.length === 0 ? (
+            <p class="small">Auf dem Foto wurden keine Artikel erkannt. Am besten den Bon flach hinlegen, gerade von oben und mit viel Licht fotografieren.</p>
+          ) : (
+            <>
+              <label>Geschäft<input value={chain} onInput={(e) => setChain(e.currentTarget.value)} aria-label="Geschäft" placeholder="z. B. Lidl" /></label>
+              <p class="small muted">Bitte prüfen: Namen könnt ihr ändern, Falsches abwählen.</p>
+              <ul class="receipt-rows">
+                {rows.map((r, i) => (
+                  <li key={i} class={r.on ? '' : 'off'}>
+                    <input type="checkbox" checked={r.on} onChange={(e) => set(i, { on: e.currentTarget.checked })} aria-label={`${r.name} übernehmen`} />
+                    <input class="rname" value={r.name} onInput={(e) => set(i, { name: e.currentTarget.value })} aria-label="Artikelname" />
+                    <span class="rprice">{r.qty > 1 ? `${r.qty}× ` : ''}{euro(r.price)}</span>
+                  </li>
+                ))}
+              </ul>
+              <p class="small muted">Erkannt: {euro(sum)}{rec?.total ? ` · laut Bon ${euro(rec.total)}` : ''}{rec?.total && Math.abs(rec.total - sum) > 0.05 ? ' (nicht alles erkannt)' : ''}</p>
+            </>
+          )}
+          <details><summary class="small">Erkannter Text</summary><pre class="rawtext">{rawText}</pre></details>
+          <div class="row">
+            <button class="btn" onClick={() => { setRows(null); setRec(null); }}>Verwerfen</button>
+            {rows.length > 0 && <button class="btn primary grow" onClick={save}>Preise übernehmen</button>}
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}

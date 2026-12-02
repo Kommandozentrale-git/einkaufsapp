@@ -3,3 +3,4 @@ dist/
 *.log
 site
 .v1
+public/ocr

@@ -42,6 +42,10 @@ async function newPhone(device, ctxOpts = {}) {
       route.fulfill({ contentType: 'application/json', body: JSON.stringify({ status: 1, product: { product_name: 'Frische Vollmilch 3,5%', brands: 'Weihenstephan', quantity: '1 l', stores: 'Edeka, Rewe' } }) });
     } else route.fulfill({ status: 404, contentType: 'application/json', body: '{"status":0}' });
   });
+  await ctx.route('**/einkaufsapp/ocr/*', (route) => {
+    const f = path.join(dir, '..', '..', 'public', 'ocr', path.basename(new URL(route.request().url()).pathname));
+    if (fs.existsSync(f)) route.fulfill({ path: f, contentType: f.endsWith('.js') ? 'text/javascript' : 'application/octet-stream' }); else route.fulfill({ status: 404, body: '' });
+  });
   await ctx.route('**/data/offers/*.json', (route) => {
     const f = path.join(fixtures, path.basename(new URL(route.request().url()).pathname));
     if (fs.existsSync(f)) route.fulfill({ path: f, contentType: 'application/json' }); else route.fulfill({ status: 404, body: '' });
@@ -320,6 +324,23 @@ await step('Foto ohne Strichcode: Name eintippen, eigenes Foto bleibt', async ()
   await page.getByLabel('Favorit eintippen').fill('Butter');
   await page.getByRole('button', { name: 'Favorit speichern' }).click();
   await page.getByTestId('favorite').filter({ hasText: 'Butter' }).getByTestId('fav-offer').waitFor();
+});
+
+await step('Kassenbon (Versuch): Artikel und Preise erkannt, prüfen, übernehmen', async () => {
+  await page.getByRole('button', { name: /^Mehr/ }).click();
+  await page.getByTestId('receipt-photo').setInputFiles(path.join(fixtures, 'kassenbon.jpg'));
+  const box = page.getByRole('group', { name: 'Erkannte Artikel' });
+  await box.waitFor({ timeout: 90000 });
+  const names = await box.getByLabel('Artikelname').evaluateAll((els) => els.map((e) => e.value));
+  console.log('BON roh:', JSON.stringify(await box.locator('pre.rawtext').textContent()));
+  console.log('BON erkannt:', JSON.stringify(names), 'Geschäft:', await box.getByLabel('Geschäft').inputValue());
+  assert.equal(await box.getByLabel('Geschäft').inputValue(), 'Lidl');
+  assert.ok(names.length >= 4, `nur ${names.length} Artikel erkannt`);
+  assert.ok(names.some((n) => /butter/i.test(n)), 'Butter fehlt');
+  await shot(page, '11-kassenbon');
+  await box.getByRole('button', { name: 'Preise übernehmen' }).click();
+  await page.getByText(/Preise von Lidl übernommen/).waitFor();
+  await page.getByText('Kerrygold Butter').first().waitFor();
 });
 
 await step('Bausteine: Favoriten aus- und wieder einschalten', async () => {

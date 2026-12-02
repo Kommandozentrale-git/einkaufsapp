@@ -100,6 +100,15 @@ for (const device of ['iPhone 13', 'Pixel 7']) {
     await fav.getByRole('button', { name: 'Auf die Liste' }).click();
     await fav.getByRole('button', { name: 'Steht auf der Liste' }).waitFor();
   });
+  if (device === 'iPhone 13') await step(`${tag} Kassenbon (Versuch) wird auf dem Handy gelesen`, async () => {
+    await page.getByRole('button', { name: /^Mehr/ }).click();
+    await page.getByTestId('receipt-photo').setInputFiles(new URL('../fixtures/kassenbon.jpg', import.meta.url).pathname);
+    const box = page.getByRole('group', { name: 'Erkannte Artikel' });
+    await box.waitFor({ timeout: 120000 });
+    const n = await box.getByLabel('Artikelname').count();
+    assert.ok(n >= 3, `nur ${n} Artikel erkannt`);
+    await box.getByRole('button', { name: 'Verwerfen' }).click();
+  });
   await step(`${tag} Sparen, Tour und Mehr öffnen sich`, async () => {
     await page.getByRole('button', { name: /^Sparen/ }).click();
     await page.getByRole('heading', { name: 'Sparen' }).waitFor();

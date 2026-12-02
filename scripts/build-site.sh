@@ -15,7 +15,9 @@ cp src/lib/firebase-config.json .v1/src/lib/firebase-config.json
 git worktree remove --force .v1
 for V in v2 v3; do
   APP_BASE=/einkaufsapp/$V/ VITE_VARIANT=$V npx vite build --outDir "site/$V" --emptyOutDir
-  rm -rf "site/$V/data"
+  rm -rf "site/$V/data" "site/$V/ocr"
 done
 rm -rf site/data && cp -r public/data site/data
+# Texterkennung für den Kassenbon (einmal für alle Versionen)
+rm -rf site/ocr && node scripts/copy-ocr.mjs site/ocr
 echo "Fertig: $(ls site)"
