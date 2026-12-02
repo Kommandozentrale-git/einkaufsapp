@@ -1,7 +1,7 @@
 // Lokaler Speicher als Backend: für Vorschau ohne Firebase und für automatische Tests.
 // Synchronisiert zwischen Tabs desselben Browsers über das storage-Event.
 import type { Backend, FavoriteDoc, Household, ItemDoc, User, Unsub } from './backend';
-import { DEFAULT_PLACES, FriendlyError, historyKey, randomCode, saveName, savedName } from './backend';
+import { DEFAULT_PLACES, FriendlyError, cleanCode, historyKey, randomCode, saveName, savedName } from './backend';
 import type { KnownPrice } from './savings';
 
 interface DB {
@@ -89,10 +89,11 @@ export class LocalBackend implements Backend {
   watchHouseholdId(uid: string, cb: (hid: string | null) => void): Unsub {
     return this.sub(() => cb(this.load().userHousehold[uid] ?? null));
   }
-  async createHousehold(user: User, name: string) {
+  async createHousehold(user: User, name: string, ownCode?: string) {
     const db = this.load();
+    if (ownCode && db.invites[ownCode]) throw new FriendlyError('Diesen Code gibt es schon. Bitte einen anderen wählen.');
     const hid = 'h_' + randomCode(16);
-    const code = randomCode(8);
+    const code = ownCode || randomCode(8);
     db.invites[code] = { hid };
     db.households[hid] = {
       name, code, members: [user.uid], memberNames: { [user.uid]: user.name },
@@ -104,7 +105,7 @@ export class LocalBackend implements Backend {
   }
   async joinHousehold(user: User, code: string) {
     const db = this.load();
-    const inv = db.invites[code.trim().toUpperCase()];
+    const inv = db.invites[cleanCode(code)];
     if (!inv || !db.households[inv.hid]) throw new FriendlyError('Diesen Einladungscode gibt es nicht.');
     const h = db.households[inv.hid];
     if (!h.members.includes(user.uid)) h.members.push(user.uid);
@@ -139,9 +140,10 @@ export class LocalBackend implements Backend {
     db.households[hid] = { ...db.households[hid], ...patch };
     this.save(db);
   }
-  async renewCode(hid: string, _uid: string, oldCode: string) {
+  async renewCode(hid: string, _uid: string, oldCode: string, ownCode?: string) {
     const db = this.load();
-    const code = randomCode(8);
+    if (ownCode && db.invites[ownCode]) throw new FriendlyError('Diesen Code gibt es schon. Bitte einen anderen wählen.');
+    const code = ownCode || randomCode(8);
     delete db.invites[oldCode];
     db.invites[code] = { hid };
     if (db.households[hid]) db.households[hid].code = code;

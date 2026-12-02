@@ -1,0 +1,35 @@
+// Diktieren über die Tastatur: funktioniert auf jedem iPhone und Android, auch als Homebildschirm-App.
+// Zeigt, was gerade erkannt wird (Artikel mit Mengen), bevor es auf die Liste kommt.
+import { formatQty, parseShoppingText } from '../lib/parser';
+import { isIOS, micHelp } from '../lib/speech';
+
+export function DictateHint({ text, note, onClose, blocked }: { text: string; note: string; onClose: () => void; blocked?: boolean }) {
+  const parsed = text.trim() ? parseShoppingText(text) : [];
+  return (
+    <div class="dictate" role="status" aria-live="polite">
+      <div class="row between">
+        <strong>🎤 {note}</strong>
+        <button class="link" onClick={onClose} aria-label="Hinweis schließen">✕</button>
+      </div>
+      {blocked && !parsed.length && (
+        <div class="mic-help" data-testid="mic-help">
+          <p class="small"><strong>Mikrofon freigeben, dann geht die Spracheingabe direkt:</strong></p>
+          <ol class="small">{micHelp().map((s) => <li key={s}>{s}</li>)}</ol>
+          <p class="small muted">Bis dahin geht es auch so:</p>
+        </div>
+      )}
+      {!parsed.length ? (
+        <p class="small muted">
+          {isIOS() ? 'Auf der Tastatur unten rechts (oder neben der Leertaste) auf das Mikrofon tippen' : 'Auf der Tastatur auf das Mikrofon tippen'} und z. B. „zwei Liter Milch, Brot und zehn Eier“ sagen. Danach auf „Fertig“ bzw. ↵ tippen.
+        </p>
+      ) : (
+        <>
+          <p class="small muted">Kommt auf die Liste:</p>
+          <div class="chips preview">
+            {parsed.map((p, i) => <span class="chip on" key={i}>{p.qty !== 1 || p.unit !== 'Stk' ? `${formatQty(p.qty, p.unit)} ` : ''}{p.name}</span>)}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}

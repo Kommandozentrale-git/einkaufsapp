@@ -7,7 +7,7 @@ import {
   arrayUnion, arrayRemove, serverTimestamp, deleteField, connectFirestoreEmulator, increment,
 } from 'firebase/firestore';
 import type { Backend, FavoriteDoc, Household, ItemDoc, User, Unsub } from './backend';
-import { DEFAULT_PLACES, FriendlyError, friendlyAuthError, historyKey, randomCode, saveName, savedName } from './backend';
+import { DEFAULT_PLACES, FriendlyError, cleanCode, friendlyAuthError, historyKey, randomCode, saveName, savedName } from './backend';
 import type { KnownPrice } from './savings';
 
 export interface FirebaseConfig {
@@ -94,10 +94,16 @@ export class FirebaseBackend implements Backend {
     this.hidListeners.add(cb);
     return () => this.hidListeners.delete(cb);
   }
-  async createHousehold(user: User, name: string) {
+  private async freeCode(own?: string) {
+    if (!own) return randomCode(8);
+    const taken = await getDoc(doc(this.db, 'invites', own)).then((d) => d.exists()).catch(() => false);
+    if (taken) throw new FriendlyError('Diesen Code gibt es schon. Bitte einen anderen wählen.');
+    return own;
+  }
+  async createHousehold(user: User, name: string, ownCode?: string) {
     if (debug) console.log('DBG create start', user.uid);
+    const code = await this.freeCode(ownCode);
     const ref = doc(collection(this.db, 'households'));
-    const code = randomCode(8);
     await setDoc(ref, {
       name, code, members: [user.uid], memberNames: { [user.uid]: user.name },
       places: DEFAULT_PLACES, selectedStores: [], maxStores: 2, createdAt: serverTimestamp(),
@@ -108,7 +114,8 @@ export class FirebaseBackend implements Backend {
     return ref.id;
   }
   async joinHousehold(user: User, code: string) {
-    const c = code.trim().toUpperCase();
+    const c = cleanCode(code);
+    if (!c) throw new FriendlyError('Diesen Einladungscode gibt es nicht.');
     const inv = await getDoc(doc(this.db, 'invites', c)).catch(() => null);
     if (!inv || !inv.exists()) throw new FriendlyError('Diesen Einladungscode gibt es nicht.');
     const hid = inv.data().hid as string;
@@ -160,9 +167,10 @@ export class FirebaseBackend implements Backend {
   async updateHousehold(hid: string, patch: Partial<Household>) {
     await updateDoc(doc(this.db, 'households', hid), patch as Record<string, never>);
   }
-  async renewCode(hid: string, uid: string, oldCode: string) {
-    const code = randomCode(8);
-    await setDoc(doc(this.db, 'invites', code), { hid, createdBy: uid, createdAt: serverTimestamp() });
+  async renewCode(hid: string, uid: string, oldCode: string, ownCode?: string) {
+    const code = await this.freeCode(ownCode);
+    // Ein vergebener Code kann nicht überschrieben werden (Regeln erlauben kein Ändern)
+    await setDoc(doc(this.db, 'invites', code), { hid, createdBy: uid, createdAt: serverTimestamp() }).catch(() => { throw new FriendlyError('Diesen Code gibt es schon. Bitte einen anderen wählen.'); });
     await updateDoc(doc(this.db, 'households', hid), { code });
     if (oldCode) await deleteDoc(doc(this.db, 'invites', oldCode)).catch(() => undefined);
     return code;

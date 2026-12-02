@@ -69,10 +69,10 @@ export interface Backend {
   signOut(): Promise<void>;
 
   watchHouseholdId(uid: string, cb: (hid: string | null) => void): Unsub;
-  createHousehold(user: User, name: string): Promise<string>;
+  createHousehold(user: User, name: string, ownCode?: string): Promise<string>;
   joinHousehold(user: User, code: string): Promise<string>;
   /** Erzeugt einen neuen Haushaltscode, der alte gilt danach nicht mehr. */
-  renewCode(hid: string, uid: string, oldCode: string): Promise<string>;
+  renewCode(hid: string, uid: string, oldCode: string, ownCode?: string): Promise<string>;
   leaveHousehold(user: User, hid: string): Promise<void>;
   watchHousehold(hid: string, cb: (h: Household | null) => void): Unsub;
   updateHousehold(hid: string, patch: Partial<Pick<Household, 'name' | 'places' | 'selectedStores' | 'maxStores'>>): Promise<void>;
@@ -107,6 +107,20 @@ export const DEFAULT_PLACES: Place[] = [
   { plz: '97461', name: 'Hofheim i. UFr.', active: true },
   { plz: '97437', name: 'Haßfurt', active: true },
 ];
+
+/** Selbst gewählter Code, merkbar wie eine PIN, aber nicht leicht zu erraten: Wort plus mindestens 4 Ziffern. */
+export function checkOwnCode(raw: string): { code?: string; error?: string } {
+  const c = raw.toUpperCase().replace(/Ä/g, 'AE').replace(/Ö/g, 'OE').replace(/Ü/g, 'UE').replace(/ß/g, 'SS').replace(/[^A-Z0-9]/g, '');
+  const letters = (c.match(/[A-Z]/g) ?? []).length;
+  const digits = (c.match(/[0-9]/g) ?? []).length;
+  if (c.length < 8 || c.length > 20 || letters < 3 || digits < 4) return { error: 'Bitte ein Wort und mindestens 4 Ziffern, z. B. SONNE4711 (8 bis 20 Zeichen).' };
+  const num = c.replace(/[A-Z]/g, '');
+  if (/^(\d)\1+$/.test(num) || ['0123', '1234', '2345', '3456', '4567', '5678', '6789', '9876', '4321'].includes(num)) return { error: 'Die Ziffern sind zu leicht zu erraten. Nimm z. B. ein Geburtsdatum oder eine andere Zahl.' };
+  return { code: c };
+}
+export function cleanCode(raw: string): string {
+  return raw.toUpperCase().replace(/Ä/g, 'AE').replace(/Ö/g, 'OE').replace(/Ü/g, 'UE').replace(/ß/g, 'SS').replace(/[^A-Z0-9]/g, '').slice(0, 20);
+}
 
 export function randomCode(len = 8): string {
   const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';

@@ -37,6 +37,7 @@ async function step(name, fn) {
 async function newPhone(device, ctxOpts = {}) {
   const ctx = await browser.newContext({ ...devices[device], locale: 'de-DE', ...ctxOpts });
   ctx.setDefaultTimeout(10000);
+  await ctx.route('**/data/stores/*.json', (route) => route.fulfill({ status: 404, body: '' })); // Geschäfte je Ort: eigene Unit-Tests
   await ctx.route('**/data/offers/*.json', (route) => {
     const f = path.join(fixtures, path.basename(new URL(route.request().url()).pathname));
     if (fs.existsSync(f)) route.fulfill({ path: f, contentType: 'application/json' }); else route.fulfill({ status: 404, body: '' });
@@ -193,6 +194,44 @@ await step('Neuen Ort hinzufügen (Angebote folgen)', async () => {
   await page.getByRole('button', { name: 'Würzburg entfernen' }).click();
 });
 
+const v1row = (n) => page.getByTestId('item').filter({ has: page.locator('.item-name', { hasText: new RegExp('^' + n + '$') }) }).first();
+await step('Sortenvorschlag: Toast, Wasser mit Marke, Eier als ganze Packung', async () => {
+  await page.getByRole('button', { name: /^Liste/ }).click();
+  await page.getByLabel('Artikel hinzufügen').fill('Toast');
+  await page.keyboard.press('Enter');
+  const bar = page.getByTestId('suggest');
+  await bar.getByText('Toast: welche Sorte?').waitFor();
+  await bar.getByRole('button', { name: 'Sandwichtoast' }).click();
+  await v1row('Toast').locator('.item-note').filter({ hasText: 'Sandwichtoast' }).waitFor();
+  await page.getByLabel('Artikel hinzufügen').fill('Wasser');
+  await page.keyboard.press('Enter');
+  await bar.getByRole('button', { name: 'still' }).click();
+  await bar.getByRole('button', { name: 'Adelholzener' }).click();
+  await v1row('Wasser').locator('.item-note').filter({ hasText: 'still, Adelholzener' }).waitFor();
+  await bar.getByRole('button', { name: /1 Kasten/ }).click();
+  await bar.getByRole('button', { name: /1 Kasten/, pressed: true }).waitFor();
+  await bar.getByRole('button', { name: 'Vorschlag schließen' }).click();
+  await page.getByLabel('Artikel hinzufügen').fill('Eier');
+  await page.keyboard.press('Enter');
+  await v1row('Eier').getByTestId('qty').filter({ hasText: /^10/ }).waitFor();
+  for (const n of ['Toast', 'Wasser', 'Eier']) { await page.getByRole('button', { name: `${n} löschen` }).click(); await v1row(n).waitFor({ state: 'detached' }); }
+});
+
+await step('Sprache bleibt stumm: Ausweg über Tastatur-Diktat, wird gemerkt', async () => {
+  await page.evaluate(() => { window.SpeechRecognition = window.webkitSpeechRecognition = class { start() { setTimeout(() => this.onend?.(), 300); } stop() { this.onend?.(); } abort() {} }; });
+  await page.getByRole('button', { name: 'Per Sprache hinzufügen' }).click();
+  await page.getByText('🎤 Bitte über die Tastatur sprechen').waitFor();
+  await page.keyboard.type('zehn Eier');
+  await page.locator('.dictate .chip').filter({ hasText: '10 Stk Eier' }).waitFor();
+  await page.keyboard.press('Enter');
+  await v1row('Eier').waitFor();
+  await page.getByRole('button', { name: 'Per Sprache hinzufügen' }).click();
+  await page.getByText('🎤 Jetzt sprechen').waitFor();
+  await page.getByRole('button', { name: 'Hinweis schließen' }).click();
+  await page.getByRole('button', { name: 'Eier löschen' }).click();
+  await page.evaluate(() => localStorage.removeItem('einkaufsapp-sprache-tastatur'));
+});
+
 let code = '';
 await step('Haushaltscode in den Einstellungen', async () => {
   await page.getByRole('button', { name: 'Mehr', exact: true }).click();
@@ -261,18 +300,22 @@ await step('Falscher Code wird abgelehnt', async () => {
   const f = await fctx.newPage();
   await f.goto(url());
   await f.getByLabel('Dein Name').fill('Fremd');
-  await f.getByRole('tab', { name: 'Mit Code beitreten' }).click();
+  await f.getByRole('tab', { name: 'Ich habe schon einen Haushalt' }).click();
   await f.getByLabel('Haushaltscode').fill('FALSCH12');
   await f.getByRole('button', { name: 'Beitreten' }).click();
   await f.getByRole('alert').filter({ hasText: 'gibt es nicht' }).waitFor();
   await fctx.close();
 });
 
-await step('Neuer Code: alter Code geht nicht mehr', async () => {
+await step('Eigener Code wie eine PIN, alter Code geht nicht mehr', async () => {
   await page.getByRole('button', { name: 'Mehr', exact: true }).click();
-  await page.getByRole('button', { name: 'Neuen Code erzeugen' }).click();
-  await page.getByRole('button', { name: 'Neuen Code erzeugen' }).click();
-  await page.waitForFunction((old) => document.querySelector('[data-testid="household-code"]')?.textContent !== old, code);
+  await page.getByRole('button', { name: 'Eigenen Code wählen' }).click();
+  await page.getByLabel('Eigener Code').fill('1234');
+  await page.getByRole('button', { name: 'Diesen Code nehmen' }).click();
+  await page.getByRole('alert').filter({ hasText: 'mindestens 4 Ziffern' }).waitFor();
+  await page.getByLabel('Eigener Code').fill('Sonne-4711');
+  await page.getByRole('button', { name: 'Diesen Code nehmen' }).click();
+  await page.waitForFunction(() => document.querySelector('[data-testid="household-code"]')?.textContent === 'SONNE4711');
   const fctx = await newPhone('iPhone 13');
   const f = await fctx.newPage();
   await f.goto(url('&beitreten=' + code));
@@ -288,9 +331,7 @@ await step('Abmelden und mit Code auf neuem Handy wieder hinein', async () => {
   await page.getByText(code).first().waitFor();
   await page.getByRole('button', { name: 'Abmelden', exact: true }).click();
   await page.getByRole('heading', { name: 'Einkauf' }).waitFor();
-  await page.getByRole('tab', { name: 'Mit Code beitreten' }).click();
-  await page.getByLabel('Haushaltscode').fill(code);
-  await page.getByRole('button', { name: 'Beitreten' }).click();
+  await page.getByRole('button', { name: /Weiter mit/ }).filter({ hasText: code }).click();
   await page.getByRole('button', { name: /^Liste/ }).click();
   await page.getByRole('button', { name: 'Bananen', exact: true }).waitFor();
 });

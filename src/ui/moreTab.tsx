@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'preact/hooks';
 import type { Backend, Household, User } from '../lib/backend';
+import { FriendlyError, checkOwnCode, cleanCode } from '../lib/backend';
 import type { KnownPrice } from '../lib/savings';
 import { euro, priceKey } from '../lib/savings';
 import { IconTrash } from './icons';
@@ -24,6 +25,8 @@ interface Props {
 export function MoreTab({ backend, user, household, prices, toast }: Props) {
   const featBon = useFeature('bon');
   const [renewing, setRenewing] = useState(false);
+  const [own, setOwn] = useState('');
+  const [ownErr, setOwnErr] = useState('');
   const [plz, setPlz] = useState('');
   const [place, setPlace] = useState('');
   const [hhName, setHhName] = useState(household.name);
@@ -41,13 +44,19 @@ export function MoreTab({ backend, user, household, prices, toast }: Props) {
       toast('Einladung kopiert');
     }
   };
-  const renew = async () => {
-    setRenewing(false);
+  const renew = async (ownCode?: string) => {
+    setOwnErr('');
+    if (ownCode !== undefined) {
+      const r = checkOwnCode(ownCode);
+      if (!r.code) { setOwnErr(r.error!); return; }
+      ownCode = r.code;
+    }
     try {
-      await backend.renewCode(household.id, user.uid, code);
-      toast('Neuer Code erstellt, der alte gilt nicht mehr.');
-    } catch {
-      toast('Neuer Code konnte nicht erstellt werden.');
+      const c = await backend.renewCode(household.id, user.uid, code, ownCode);
+      setRenewing(false); setOwn('');
+      toast(ownCode ? `Euer Code ist jetzt ${c}. Der alte gilt nicht mehr.` : 'Neuer Code erstellt, der alte gilt nicht mehr.');
+    } catch (e) {
+      if (e instanceof FriendlyError) setOwnErr(e.message); else toast('Neuer Code konnte nicht erstellt werden.');
     }
   };
 
@@ -85,12 +94,16 @@ export function MoreTab({ backend, user, household, prices, toast }: Props) {
           <p class="code" data-testid="household-code">{code}</p>
           <button class="btn primary" onClick={share}>Code teilen</button>
           {!renewing ? (
-            <button class="link" onClick={() => setRenewing(true)}>Neuen Code erzeugen</button>
+            <button class="link" onClick={() => setRenewing(true)}>Eigenen Code wählen</button>
           ) : (
-            <div class="stack">
-              <p class="small">Der alte Code funktioniert danach nicht mehr. Wer schon drin ist, bleibt drin.</p>
-              <div class="row"><button class="btn" onClick={renew}>Neuen Code erzeugen</button><button class="btn" onClick={() => setRenewing(false)}>Abbrechen</button></div>
-            </div>
+            <form class="stack" onSubmit={(e) => { e.preventDefault(); renew(own); }}>
+              <label>Eigener Code: ein Wort und mindestens 4 Ziffern
+                <input class="code-input" value={own} autocapitalize="characters" autocomplete="off" spellcheck={false} maxLength={20} placeholder="z. B. SONNE4711" aria-label="Eigener Code" onInput={(e) => { setOwn(cleanCode(e.currentTarget.value)); setOwnErr(''); }} />
+              </label>
+              {ownErr && <p class="error" role="alert">{ownErr}</p>}
+              <p class="small muted">Der alte Code funktioniert danach nicht mehr. Wer schon drin ist, bleibt drin.</p>
+              <div class="row wrap"><button class="btn primary">Diesen Code nehmen</button><button type="button" class="btn" onClick={() => renew()}>Zufälligen Code</button><button type="button" class="btn" onClick={() => { setRenewing(false); setOwnErr(''); }}>Abbrechen</button></div>
+            </form>
           )}
         </div>
       </section>

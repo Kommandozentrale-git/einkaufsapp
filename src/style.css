@@ -338,3 +338,16 @@ input.plz { width: 92px; flex: none; }
 .receipt-rows .rname { flex: 1; min-width: 0; padding: 8px 10px; font-size: 15px; }
 .rprice { font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .rawtext { white-space: pre-wrap; font-size: 12px; max-height: 200px; overflow: auto; background: var(--surface-2); padding: 8px; border-radius: 10px; }
+.dictate { margin: 10px 0 4px; padding: 12px 14px; border-radius: 16px; background: var(--accent-soft); display: grid; gap: 6px; }
+.dictate p { margin: 0; }
+.varieties { display: grid; gap: 6px; }
+.varieties .chip { padding: 7px 12px; font-size: 13.5px; }
+.varieties .chip.brand:not(.on) { font-weight: 500; }
+.suggest-bar { margin: 8px 0 4px; padding: 10px 12px; border-radius: 16px; background: var(--accent-soft); display: grid; gap: 8px; }
+.suggest-bar .row strong { font-size: 15px; }
+.known { display: grid; gap: 8px; }
+.known-hh { display: flex; justify-content: space-between; align-items: center; gap: 8px; text-align: left; padding: 14px 16px; }
+label.check { display: flex; gap: 10px; align-items: flex-start; font-weight: 500; }
+label.check input { width: 22px; height: 22px; flex: none; margin-top: 1px; }
+.row.wrap { flex-wrap: wrap; }
+.mic-help ol { margin: 4px 0 6px; padding-left: 20px; display: grid; gap: 3px; }
