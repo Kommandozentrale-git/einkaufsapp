@@ -42,7 +42,7 @@ for (const tab of ['Sparen', 'Tour', 'Favoriten', 'Mehr']) {
 }
 await page.getByRole('button', { name: /^Liste/ }).click();
 // Produktwahl Toast und Hackfleisch
-for (const n of ['Weizen Toast', 'Hackfleisch', 'Coca-Cola', 'Eier']) {
+for (const n of ['Weizen Toast', 'Hackfleisch', 'Coca-Cola', 'Eier', 'Kaffee']) {
   const btn = V === 'v3' ? page.getByRole('button', { name: `${n} bearbeiten` }) : page.getByRole('button', { name: `Produkt für ${n} wählen` });
   if (!(await btn.count())) { log.push(`(kein Wahl-Knopf für ${n})`); continue; }
   await btn.first().click(); await page.waitForTimeout(400);
@@ -53,6 +53,14 @@ for (const n of ['Weizen Toast', 'Hackfleisch', 'Coca-Cola', 'Eier']) {
   if (await pick.count()) { await pick.click(); await shot('04-detail-' + n.replace(/\W+/g, ''), false); log.push(`--- Detail ${n}\n` + (await page.getByRole('dialog').last().innerText()).slice(0, 800)); }
   for (let i = 0; i < 3 && (await page.getByRole('dialog').count()); i++) { await page.keyboard.press('Escape'); await page.waitForTimeout(250); const x = page.getByRole('dialog').last().getByRole('button', { name: /Schließen|Zurück|Fertig/ }).first(); if (await page.getByRole('dialog').count() && await x.count()) await x.click().catch(() => {}); }
 }
+// Geschäfte des Vorschlags wählen, dann Tour mit „Lohnt sich der Weg?“
+await page.getByRole('button', { name: /^Sparen/ }).click();
+await page.getByRole('button', { name: 'Diese Geschäfte wählen' }).click().catch(() => {});
+await page.waitForTimeout(800);
+await page.getByRole('button', { name: /^Tour/ }).click();
+await shot('06-tour-gewaehlt');
+log.push('--- Tour gewählt\n' + (await page.locator('main, .tab').first().innerText()).slice(0, 1500));
+await page.getByRole('button', { name: /^Liste/ }).click();
 const shop = page.getByTestId('shop-start'); if (await shop.count()) { await shop.click(); await shot('05-einkaufen'); await page.getByRole('button', { name: /Fertig|Einkauf beenden/ }).first().click(); }
 fs.writeFileSync(path.join(shots, `${V}-text.txt`), log.join('\n') + '\n\nFEHLER:\n' + errs.join('\n'));
 await browser.close(); server.kill(); process.exit(0);

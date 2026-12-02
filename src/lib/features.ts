@@ -10,6 +10,13 @@ export const FEATURES: Feature[] = [
   { id: 'ladenreihenfolge', name: 'Liste sortiert sich nach dem Laden', desc: 'Merkt sich im Einkaufsmodus, in welcher Reihenfolge ihr im Geschäft die Warengruppen abhakt, und sortiert beim nächsten Mal so', status: 'Versuch', default: true },
   { id: 'favhinweis', name: 'Favoriten im Angebot vorschlagen', desc: 'Oben in der Liste: „Eure Coca-Cola ist bei Aldi im Angebot – auf die Liste?“, nur passende Angebote in euren Geschäften', status: 'stabil', default: true },
   { id: 'schnell', name: 'Oft gekauft / Schnell hinzufügen', desc: 'Leiste mit euren häufigsten Artikeln über der Liste (Version 2 und 3)', status: 'stabil', default: true },
+  { id: 'grundpreis', name: 'Grundpreis-Vergleich', desc: 'Bei „was genau?“ Preis je kg bzw. Liter vergleichen: günstigster Grundpreis wird markiert, auf Wunsch danach sortiert', status: 'stabil', default: true },
+  { id: 'rezept', name: 'Rezept → Zutaten', desc: '„Lasagne für 6“ eintippen oder sagen: die Zutaten kommen auf die Liste, was ihr schon habt, einfach abwählen (18 bekannte Gerichte)', status: 'Versuch', default: true },
+  { id: 'nachkauf', name: 'Nachkauf-Erinnerung', desc: 'Merkt sich, wie oft ihr etwas kauft (z. B. Milch alle 6 Tage), und schlägt es vor, wenn es wieder so weit ist', status: 'Versuch', default: true },
+  { id: 'budget', name: 'Budget und Monatsübersicht', desc: 'Unter „Sparen“: was ihr diesen Monat ungefähr ausgegeben und gespart habt, optional mit Monatsbudget', status: 'Versuch', default: true },
+  { id: 'werholt', name: 'Wer holt was', desc: 'Artikel einer Person zuweisen; „Ich bin im Laden“ zeigt den anderen, dass jemand gerade einkauft (nur bei mehreren im Haushalt)', status: 'Versuch', default: true },
+  { id: 'umweg', name: 'Lohnt sich der Umweg?', desc: 'In der Tour: Fahrt in den zweiten Ort (ca. 0,30 € je km) gegen das, was ihr dort günstiger bekommt', status: 'Versuch', default: true },
+  { id: 'karten', name: 'Kundenkarten', desc: 'Payback, DeutschlandCard & Co. als Strichcode in der App, zum Vorzeigen an der Kasse; bleiben nur auf diesem Handy', status: 'stabil', default: true },
   { id: 'gemini', name: 'KI-Erkennung mit Gemini', desc: 'Liest Kassenbons genauer und erkennt Produkte auch ohne Strichcode. Braucht Firebase mit eingeschaltetem „AI Logic“ (kostenlos, mit Tageslimit).', status: 'Versuch', default: false },
   { id: 'bon', name: 'Kassenbon einlesen', desc: 'Bon fotografieren, Preise werden als eure Normalpreise übernommen', status: 'Versuch', default: true },
 ];

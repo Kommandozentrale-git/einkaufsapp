@@ -512,6 +512,44 @@ await step('Einkaufsmodus: groß abhaken, Wagen zählt mit, Reihenfolge des Lade
 });
 
 let code = '';
+await step('Bausteine: Rezept → Zutaten, Monatsübersicht, Kundenkarte', async () => {
+  await page.getByRole('button', { name: /^Liste/ }).click();
+  await page.getByLabel('Artikel hinzufügen').fill('Lasagne für 6');
+  await page.keyboard.press('Enter');
+  const sheet = page.getByRole('dialog', { name: 'Zutaten für Lasagne' });
+  await sheet.getByTestId('persons').filter({ hasText: '6' }).waitFor();
+  await sheet.getByLabel('Zwiebeln').uncheck();
+  await page.waitForTimeout(400);
+  await shot(page, '14-rezept');
+  await sheet.getByRole('button', { name: /Zutaten auf die Liste/ }).click();
+  await itemName(page, 'Lasagneplatten').waitFor();
+  assert.equal(await itemName(page, 'Zwiebeln').count(), 0, 'abgewählte Zutat kam trotzdem auf die Liste');
+  // Abhaken zählt in die Monatsübersicht
+  if (VARIANT === 'v3') await page.getByRole('button', { name: 'Lasagneplatten abhaken' }).click();
+  else await row(page, 'Lasagneplatten').getByRole('button', { name: 'Lasagneplatten abhaken' }).click();
+  await page.getByRole('button', { name: /^Sparen/ }).click();
+  await page.getByTestId('budget').getByText(/\d+ Artikel abgehakt/).waitFor();
+  await page.getByTestId('budget').getByRole('button', { name: 'Budget festlegen' }).click();
+  await page.getByLabel('Monatsbudget in Euro').fill('400');
+  await page.getByTestId('budget').getByRole('button', { name: 'OK' }).click();
+  await page.getByTestId('budget').getByText(/von 400,00/).waitFor();
+  // Kundenkarte anlegen und anzeigen
+  await page.getByRole('button', { name: /^Mehr/ }).click();
+  await page.getByTestId('cards').getByRole('button', { name: '+ Karte hinzufügen' }).click();
+  const add = page.getByRole('dialog', { name: 'Kundenkarte hinzufügen' });
+  await add.getByRole('button', { name: 'Payback', exact: true }).click();
+  await add.getByLabel('Kartennummer').fill('4006381333931');
+  await add.getByRole('button', { name: 'Speichern' }).click();
+  await add.waitFor({ state: 'detached', timeout: 20000 });
+  await page.getByTestId('cards').getByRole('button', { name: 'Payback' }).click();
+  const card = page.getByRole('dialog', { name: 'Karte Payback' });
+  await card.locator('svg').first().waitFor();
+  await page.waitForTimeout(400);
+  await shot(page, '15-kundenkarte');
+  await card.getByRole('button', { name: 'Schließen' }).click();
+  await page.getByRole('button', { name: /^Liste/ }).click();
+});
+
 await step('Haushaltscode in den Einstellungen', async () => {
   await page.getByRole('button', { name: /^Mehr/ }).click();
   code = (await page.getByTestId('household-code').innerText()).trim();

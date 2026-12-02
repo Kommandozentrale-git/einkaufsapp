@@ -5,6 +5,7 @@ import type { KnownPrice } from '../lib/savings';
 import { euro, priceKey } from '../lib/savings';
 import { IconTrash } from './icons';
 import { forgetHousehold } from '../lib/known';
+import { CardsSection } from './extras';
 import { APP_ROOT } from '../lib/offers';
 import { BausteineCard, useFeature } from './bausteine';
 import { ReceiptCard } from './receiptCard';
@@ -110,6 +111,8 @@ export function MoreTab({ backend, user, household, prices, toast }: Props) {
       </section>
 
       {featBon && <ReceiptCard backend={backend} household={household} toast={toast} />}
+
+      <CardsSection toast={toast} />
 
       <BausteineCard />
 

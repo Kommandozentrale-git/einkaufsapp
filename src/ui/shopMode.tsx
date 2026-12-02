@@ -1,7 +1,9 @@
 // Einkaufsmodus: große Einträge zum Abhaken im Laden, nach Geschäft und Warengruppe, Erledigtes rutscht nach unten.
 // Funktioniert ohne Empfang (Änderungen gehen später raus) und zeigt live, was die anderen schon in den Wagen gelegt haben.
 import { useEffect, useRef, useState } from 'preact/hooks';
-import type { Backend, Household, ItemDoc } from '../lib/backend';
+import type { Backend, Household, ItemDoc, User } from '../lib/backend';
+import { setDone } from '../lib/bought';
+import { CardsButton, useInStore } from './extras';
 import { categorize, emojiFor } from '../lib/categories';
 import { formatQty } from '../lib/parser';
 import type { SavingsResult } from '../lib/savings';
@@ -10,13 +12,14 @@ import { mergeOrder, orderOf, shopKey } from '../lib/shopOrder';
 import { useFeature } from './bausteine';
 import { IconCheck, IconClose } from './icons';
 
-export function ShopMode({ backend, household, items, savings, onClose, vibrate }: {
-  backend: Backend; household: Household; items: ItemDoc[]; savings: SavingsResult | null; onClose: () => void; vibrate: (ms?: number) => void;
+export function ShopMode({ backend, household, user, items, savings, onClose, vibrate }: {
+  backend: Backend; household: Household; user?: User; items: ItemDoc[]; savings: SavingsResult | null; onClose: () => void; vibrate: (ms?: number) => void;
 }) {
   const learn = useFeature('ladenreihenfolge');
   const stores = household.selectedStores;
   const [store, setStore] = useState<string | null>(stores.length === 1 ? stores[0] : null);
   const seen = useRef<Record<string, string[]>>({});
+  useInStore(backend, household, user, store);
   const startedDone = useRef(new Set(items.filter((i) => i.done).map((i) => i.id)));
 
   // Bildschirm im Laden nicht ausgehen lassen (wenn das Handy es kann)
@@ -60,7 +63,7 @@ export function ShopMode({ backend, household, items, savings, onClose, vibrate 
       const list = (seen.current[key] ??= []);
       if (!list.includes(c)) list.push(c);
     }
-    backend.updateItem(household.id, it.id, { done: !it.done });
+    setDone(backend, household, it, !it.done, savings);
   };
 
   return (
@@ -68,6 +71,7 @@ export function ShopMode({ backend, household, items, savings, onClose, vibrate 
       <header class="shop-head">
         <div class="row between">
           <h2>🛒 Einkaufen</h2>
+          <CardsButton />
           <button class="btn small" onClick={close} aria-label="Einkauf beenden"><IconClose size={16} /> Fertig</button>
         </div>
         <div class="shop-progress" aria-label={`${inCart.length} von ${total} im Wagen`}>

@@ -17,9 +17,15 @@ export interface Household {
   history: Record<string, HistoryEntry>;
   /** Gelernte Reihenfolge der Warengruppen je Geschäft (beim Abhaken im Einkaufsmodus) */
   shopOrder?: Record<string, string[]>;
+  /** Ausgaben je Monat ("2026-12"): geschätzt aus Angeboten bzw. eigenen Preisen beim Abhaken */
+  spend?: Record<string, { total: number; saved: number; n: number }>;
+  /** Monatsbudget in Euro (optional) */
+  budget?: number | null;
+  /** Wer ist gerade im Laden? */
+  inStore?: { uid: string; name: string; store?: string; at: number } | null;
 }
 
-export interface HistoryEntry { name: string; unit: Unit; qty: number; n: number; t: number; pref?: Preference }
+export interface HistoryEntry { name: string; unit: Unit; qty: number; n: number; t: number; pref?: Preference; /** zuletzt gekauft */ lb?: number; /** üblicher Abstand zwischen zwei Käufen in Tagen */ gap?: number; /** Anzahl Käufe */ nb?: number }
 
 /** Was der Haushalt bei diesem Artikel zuletzt genau gewählt hat (Produkt, Geschäft, Sorte). */
 export interface Preference { title?: string; store?: string; chain?: string; note?: string }
@@ -40,6 +46,8 @@ export interface ItemDoc {
   pick?: ItemPick | null;
   /** Freie Angabe zur Sorte oder Marke, z. B. "jung, am Stück" */
   note?: string;
+  /** Wer holt es? (uid) */
+  who?: string | null;
 }
 
 /** Lieblingsprodukt des Haushalts, z. B. per Strichcode-Foto angelegt. */
@@ -79,7 +87,9 @@ export interface Backend {
   renewCode(hid: string, uid: string, oldCode: string, ownCode?: string): Promise<string>;
   leaveHousehold(user: User, hid: string): Promise<void>;
   watchHousehold(hid: string, cb: (h: Household | null) => void): Unsub;
-  updateHousehold(hid: string, patch: Partial<Pick<Household, 'name' | 'places' | 'selectedStores' | 'maxStores' | 'shopOrder'>>): Promise<void>;
+  updateHousehold(hid: string, patch: Partial<Pick<Household, 'name' | 'places' | 'selectedStores' | 'maxStores' | 'shopOrder' | 'budget' | 'inStore'>>): Promise<void>;
+  /** Einzelne Felder im Haushalt setzen (Pfad mit Punkten, null = löschen) und Zahlen hochzählen. */
+  bump(hid: string, set: Record<string, unknown>, inc?: Record<string, number>): Promise<void>;
 
   watchItems(hid: string, cb: (items: ItemDoc[]) => void): Unsub;
   addItems(hid: string, uid: string, items: { name: string; qty: number; unit: Unit; note?: string; pick?: ItemPick | null }[]): Promise<void>;

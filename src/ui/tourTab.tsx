@@ -3,6 +3,8 @@ import { formatQty } from '../lib/parser';
 import type { SavingsResult } from '../lib/savings';
 import { euro, evaluatePlan } from '../lib/savings';
 import { IconCheck, IconNav } from './icons';
+import { setDone } from '../lib/bought';
+import { DetourNote } from './extras';
 
 interface Props {
   backend: Backend;
@@ -55,8 +57,9 @@ export function TourTab({ backend, household, items, savings, goSave, toast }: P
     <div class="tab">
       <header class="topbar">
         <h1>Einkaufstour</h1>
-        {plan && <span class="muted small">ca. {euro(plan.total)} · <span class="save">{euro(plan.savings)} gespart</span></span>}
+        {plan && <span class="muted small">ca. {euro(plan.total)}{plan.savings > 0 && <> · <span class="save">{euro(plan.savings)} gespart</span></>}</span>}
       </header>
+      {open.length > 0 && <DetourNote household={household} savings={savings} />}
       {open.length === 0 && <div class="empty"><p>Alles erledigt. 🎉</p></div>}
       {open.length > 0 && [...groups.entries()].filter(([, list]) => list.length > 0 || stores.length === 1).map(([store, list]) => (
         <section class="stop" key={store} data-testid="stop">
@@ -70,7 +73,7 @@ export function TourTab({ backend, household, items, savings, goSave, toast }: P
                 const c = costFor(it, store);
                 return (
                   <li class="item" key={it.id}>
-                    <button class="check" aria-label={`${it.name} abhaken`} onClick={() => backend.updateItem(household.id, it.id, { done: true })} />
+                    <button class="check" aria-label={`${it.name} abhaken`} onClick={() => setDone(backend, household, it, true, savings)} />
                     <div class="item-main">
                       <span class="item-name static">{it.name} <span class="muted small">{formatQty(it.qty, it.unit)}</span></span>
                       {c && <span class={`badge ${c.offer.coupon ? 'coupon' : ''}`}>{c.offer.title} · {euro(c.cost)}{c.offer.coupon ? ` · ${c.offer.couponHint ?? 'mit App/Coupon'}` : ''}</span>}
@@ -89,7 +92,7 @@ export function TourTab({ backend, household, items, savings, goSave, toast }: P
           <ul class="items compact">
             {anywhere.map((it) => (
               <li class="item" key={it.id}>
-                <button class="check" aria-label={`${it.name} abhaken`} onClick={() => backend.updateItem(household.id, it.id, { done: true })} />
+                <button class="check" aria-label={`${it.name} abhaken`} onClick={() => setDone(backend, household, it, true, savings)} />
                 <span class="item-name static">{it.name} <span class="muted small">{formatQty(it.qty, it.unit)}</span></span>
               </li>
             ))}
@@ -102,7 +105,7 @@ export function TourTab({ backend, household, items, savings, goSave, toast }: P
           <ul class="items compact">
             {done.map((it) => (
               <li class="item is-done" key={it.id}>
-                <button class="check on" aria-label={`${it.name} wieder offen`} onClick={() => backend.updateItem(household.id, it.id, { done: false })}><IconCheck size={14} /></button>
+                <button class="check on" aria-label={`${it.name} wieder offen`} onClick={() => setDone(backend, household, it, false, savings)}><IconCheck size={14} /></button>
                 <span class="item-name static">{it.name}</span>
               </li>
             ))}

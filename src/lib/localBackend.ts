@@ -140,6 +140,20 @@ export class LocalBackend implements Backend {
     db.households[hid] = { ...db.households[hid], ...patch };
     this.save(db);
   }
+  async bump(hid: string, set: Record<string, unknown>, inc: Record<string, number> = {}) {
+    const db = this.load();
+    const h = db.households[hid] as unknown as Record<string, unknown>;
+    if (!h) return;
+    const walk = (path: string, fn: (o: Record<string, unknown>, k: string) => void) => {
+      const parts = path.split('.');
+      let o = h;
+      for (const p of parts.slice(0, -1)) { if (typeof o[p] !== 'object' || o[p] === null) o[p] = {}; o = o[p] as Record<string, unknown>; }
+      fn(o, parts[parts.length - 1]);
+    };
+    for (const [k, v] of Object.entries(set)) walk(k, (o, last) => { if (v === null) delete o[last]; else o[last] = v; });
+    for (const [k, v] of Object.entries(inc)) walk(k, (o, last) => { o[last] = (typeof o[last] === 'number' ? (o[last] as number) : 0) + v; });
+    this.save(db);
+  }
   async renewCode(hid: string, _uid: string, oldCode: string, ownCode?: string) {
     const db = this.load();
     if (ownCode && db.invites[ownCode]) throw new FriendlyError('Diesen Code gibt es schon. Bitte einen anderen wählen.');
