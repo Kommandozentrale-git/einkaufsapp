@@ -42,6 +42,14 @@ async function newPhone(device, ctxOpts = {}) {
       route.fulfill({ contentType: 'application/json', body: JSON.stringify({ status: 1, product: { product_name: 'Frische Vollmilch 3,5%', brands: 'Weihenstephan', quantity: '1 l', stores: 'Edeka, Rewe' } }) });
     } else route.fulfill({ status: 404, contentType: 'application/json', body: '{"status":0}' });
   });
+  // Gemini über Firebase AI Logic: im Test nachgestellt (echter Aufruf braucht das echte Firebase-Projekt)
+  await ctx.route('**/firebasevertexai.googleapis.com/**', (route) => {
+    const body = route.request().postData() ?? '';
+    const answer = body.includes('Kassenbon')
+      ? { chain: 'Lidl', total: 9.2, lines: [{ text: 'Milsani H-Milch 3,5 %', price: 1.09, qty: 1 }, { text: 'Kerrygold Butter', price: 2.29, qty: 1 }, { text: 'Bananen', price: 1.58, qty: 2 }, { text: 'Rinderhackfleisch', price: 3.99, qty: 1 }] }
+      : { name: 'Gouda jung', brand: 'Milram', quantity: '400 g' };
+    route.fulfill({ contentType: 'application/json', body: JSON.stringify({ candidates: [{ content: { role: 'model', parts: [{ text: JSON.stringify(answer) }] }, finishReason: 'STOP' }] }) });
+  });
   await ctx.route('**/einkaufsapp/ocr/*', (route) => {
     const f = path.join(dir, '..', '..', 'public', 'ocr', path.basename(new URL(route.request().url()).pathname));
     if (fs.existsSync(f)) route.fulfill({ path: f, contentType: f.endsWith('.js') ? 'text/javascript' : 'application/octet-stream' }); else route.fulfill({ status: 404, body: '' });
@@ -341,6 +349,24 @@ await step('Kassenbon (Versuch): Artikel und Preise erkannt, prüfen, übernehme
   await box.getByRole('button', { name: 'Preise übernehmen' }).click();
   await page.getByText(/Preise von Lidl übernommen/).waitFor();
   await page.getByText('Kerrygold Butter').first().waitFor();
+});
+
+await step('KI-Baustein (Gemini): Bon und Produkt ohne Strichcode erkannt', async () => {
+  await page.getByRole('button', { name: /^Mehr/ }).click();
+  await page.getByRole('checkbox', { name: 'KI-Erkennung mit Gemini' }).check();
+  await page.getByTestId('receipt-photo').setInputFiles(path.join(fixtures, 'kassenbon.jpg'));
+  const box = page.getByRole('group', { name: 'Erkannte Artikel' });
+  await box.getByText(/Gelesen von Gemini/).waitFor({ timeout: 20000 });
+  assert.deepEqual(await box.getByLabel('Artikelname').evaluateAll((els) => els.map((e) => e.value)), ['Milsani H-Milch 3,5 %', 'Kerrygold Butter', 'Bananen', 'Rinderhackfleisch']);
+  await box.getByRole('button', { name: 'Verwerfen' }).click();
+  await page.getByRole('button', { name: /^Favoriten/ }).click();
+  await page.getByTestId('fav-photo').setInputFiles(path.join(fixtures, 'ohne-code.jpg'));
+  const draft = page.getByRole('dialog', { name: 'Neuer Favorit' });
+  await draft.getByText('Von der KI erkannt').waitFor({ timeout: 20000 });
+  assert.equal(await draft.getByLabel('Name des Produkts').inputValue(), 'Gouda jung');
+  await draft.getByRole('button', { name: 'Abbrechen' }).click();
+  await page.getByRole('button', { name: /^Mehr/ }).click();
+  await page.getByRole('checkbox', { name: 'KI-Erkennung mit Gemini' }).uncheck();
 });
 
 await step('Bausteine: Favoriten aus- und wieder einschalten', async () => {

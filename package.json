@@ -12,12 +12,12 @@
   "dependencies": {
     "@tesseract.js-data/deu": "1.0.0",
     "barcode-detector": "3.2.5",
-    "firebase": "^10.14.1",
+    "firebase": "12.17.1",
     "preact": "^10.24.3",
     "tesseract.js": "6.0.1"
   },
   "devDependencies": {
-    "@firebase/rules-unit-testing": "^3.0.4",
+    "@firebase/rules-unit-testing": "5.0.2",
     "@preact/preset-vite": "^2.9.1",
     "firebase-tools": "^13.29.1",
     "typescript": "^5.6.3",

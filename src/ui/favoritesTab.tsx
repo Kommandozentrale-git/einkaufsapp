@@ -6,6 +6,8 @@ import { generalTerm, lookupProduct, offersForFavorite, readBarcode, thumbnail, 
 import type { StoreOffer } from '../lib/savings';
 import { euro, normalize } from '../lib/savings';
 import { IconCamera, IconCheck, IconPlus, IconTrash, IconClose } from './icons';
+import { useFeature } from './bausteine';
+import { aiRecognizeProduct } from '../lib/ai';
 
 type Toast = (msg: string, undo?: () => void) => void;
 
@@ -19,6 +21,7 @@ export function FavoritesTab({ backend, user, household, items, offers, toast }:
   const [draft, setDraft] = useState<Draft | null>(null);
   const [name, setName] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);
+  const featAi = useFeature('gemini');
   useEffect(() => backend.watchFavorites(household.id, setFavs), [backend, household.id]);
 
   const onPhoto = async (e: Event) => {
@@ -30,6 +33,15 @@ export function FavoritesTab({ backend, user, household, items, offers, toast }:
     try {
       const [code, photo] = await Promise.all([readBarcode(file).catch(() => null), thumbnail(file).catch(() => undefined)]);
       if (!code) {
+        if (featAi && backend.askGemini) {
+          setBusy('KI erkennt das Produkt …');
+          const ai = await aiRecognizeProduct(backend, file).catch(() => null);
+          if (ai) {
+            setDraft({ info: { name: ai.name, brand: ai.brand, quantity: ai.quantity }, photo, msg: 'Von der KI erkannt, bitte kurz prüfen.' });
+            setName(ai.name);
+            return;
+          }
+        }
         setDraft({ info: null, photo, msg: 'Kein Strichcode zu sehen. Wie heißt das Produkt?' });
         return;
       }

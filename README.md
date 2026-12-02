@@ -14,7 +14,8 @@ Adresse nach der Einrichtung: https://kommandozentrale-git.github.io/einkaufsapp
    2. Firestore Database → Datenbank erstellen → Standort `europe-west3 (Frankfurt)` → Produktionsmodus.
    3. Firestore Database → Regeln → Inhalt von [`firestore.rules`](firestore.rules) einfügen → Veröffentlichen.
    4. Authentication → Jetzt starten → Anmeldemethoden → **Anonym** aktivieren.
-   5. Projekteinstellungen → Meine Apps → Web-App (`</>`) registrieren → den Block mit `apiKey`, `authDomain`, `projectId` … in `src/lib/firebase-config.json` eintragen.
+   5. *Optional, für den Baustein „KI-Erkennung mit Gemini“:* links **AI Logic** → Jetzt starten → **Gemini Developer API** wählen (kostenlos, ohne Zahlungsdaten; der Schlüssel bleibt bei Google). Danach in der App unter Mehr → Bausteine einschalten.
+   6. Projekteinstellungen → Meine Apps → Web-App (`</>`) registrieren → den Block mit `apiKey`, `authDomain`, `projectId` … in `src/lib/firebase-config.json` eintragen.
 
 Ohne Firebase-Daten läuft die App im Vorschau-Modus (Daten nur auf dem Gerät).
 
@@ -25,6 +26,11 @@ Ohne Firebase-Daten läuft die App im Vorschau-Modus (Daten nur auf dem Gerät).
 - **Liste:** Mikrofon antippen und z. B. „zwei Liter Milch, 500 Gramm Hackfleisch und Butter“ sagen. Mengen mit Plus/Minus und Einheit ändern, Namen antippen zum Bearbeiten.
 - **Sparen:** größtes Sparpotenzial, weitere Kombinationen, Artikel mit der größten Ersparnis, eigene Preise für Artikel ohne Angebot, Geschäfte selbst wählen (max. 1–3).
 - **Tour:** Liste nach Geschäften sortiert, mit Route und Abhaken.
+- **Favoriten:** Produkt mit Strichcode fotografieren. Name, Marke und Bild kommen aus Open Food Facts; dazu steht, wo es das gerade im Angebot gibt. Mit einem Tipp auf die Liste.
+- **Produkt wählen:** bei einem Artikel auf das Angebot bzw. „Sorte wählen“ tippen und ein bestimmtes Angebot oder eine Sorte festlegen. Die App merkt sich die Wahl fürs nächste Mal.
+- **Kassenbon (Versuch):** unter „Mehr“ fotografieren, erkannte Artikel prüfen, Preise als eigene Normalpreise übernehmen.
+- **Bausteine:** unter „Mehr“ jede Funktion ein- oder ausschalten.
+- **Versionen:** …/einkaufsapp/ (Version 1, klassische Liste), …/v2/ (nach Warengruppen), …/v3/ (Kacheln). Alle teilen dieselben Daten.
 - **Auf den Home-Bildschirm:** iPhone: Safari → Teilen → „Zum Home-Bildschirm“. Android: Chrome → ⋮ → „App installieren“.
 
 ## Angebote
