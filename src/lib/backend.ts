@@ -13,6 +13,14 @@ export interface Household {
   places: Place[];
   selectedStores: string[];
   maxStores: number;
+  /** Was der Haushalt schon gekauft hat: für Schnellauswahl und Vorschläge. */
+  history: Record<string, HistoryEntry>;
+}
+
+export interface HistoryEntry { name: string; unit: Unit; qty: number; n: number; t: number }
+
+export function historyKey(name: string): string {
+  return name.toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss').replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 60) || 'x';
 }
 
 export interface ItemDoc {
@@ -49,6 +57,10 @@ export interface Backend {
   addItems(hid: string, uid: string, items: { name: string; qty: number; unit: Unit }[]): Promise<void>;
   updateItem(hid: string, id: string, patch: Partial<Omit<ItemDoc, 'id'>>): Promise<void>;
   deleteItems(hid: string, ids: string[]): Promise<void>;
+  /** Stellt gelöschte Artikel wieder her (Rückgängig). */
+  restoreItems(hid: string, items: ItemDoc[]): Promise<void>;
+  /** Merkt sich hinzugefügte Artikel für die Schnellauswahl. */
+  recordHistory(hid: string, items: { name: string; qty: number; unit: Unit }[]): Promise<void>;
 
   watchPrices(hid: string, cb: (p: KnownPrice[]) => void): Unsub;
   setPrice(hid: string, key: string, p: KnownPrice | null): Promise<void>;

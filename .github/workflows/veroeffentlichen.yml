@@ -46,11 +46,11 @@ jobs:
           fi
       - name: Prüfen und testen
         run: npm run check && npm test
-      - name: Bauen
-        run: npm run build
+      - name: Alle Versionen bauen (v1 unverändert, v2, v3)
+        run: ./scripts/build-site.sh
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: dist
+          path: site
 
   deploy:
     needs: build
@@ -73,5 +73,5 @@ jobs:
           node-version: 20
       - name: Browser installieren
         run: npm i --no-save playwright@1.49.1 && npx playwright install --with-deps chromium
-      - name: Veröffentlichte App auf iPhone und Android (simuliert) testen
+      - name: Alle veröffentlichten Versionen auf iPhone und Android (simuliert) testen
         run: sleep 30 && node tests/live/live.mjs

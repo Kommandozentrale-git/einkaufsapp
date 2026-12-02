@@ -1,10 +1,14 @@
-import { useRef, useState } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { Backend, Household, ItemDoc, User } from '../lib/backend';
-import { UNITS, parseShoppingText, qtyStep, type Unit } from '../lib/parser';
+import { categorize, categoryOrder, CATEGORIES, STARTER, SUGGEST_WORDS } from '../lib/categories';
+import { UNITS, formatQty, parseShoppingText, qtyStep, type ParsedItem, type Unit } from '../lib/parser';
 import type { SavingsResult } from '../lib/savings';
-import { euro, round2 } from '../lib/savings';
+import { euro, evaluatePlan, round2 } from '../lib/savings';
 import { listen, speechSupported, type Listening } from '../lib/speech';
-import { IconCheck, IconMic, IconMinus, IconPlus, IconSend, IconTag, IconTrash } from './icons';
+import { IconCheck, IconMic, IconMinus, IconPlus, IconSend, IconTag, IconTrash, IconClose } from './icons';
+
+export type Variant = 'v2' | 'v3';
+export type Toast = (msg: string, undo?: () => void) => void;
 
 interface Props {
   backend: Backend;
@@ -12,29 +16,42 @@ interface Props {
   household: Household;
   items: ItemDoc[];
   savings: SavingsResult | null;
-  toast: (m: string) => void;
+  toast: Toast;
+  variant: Variant;
+  online: boolean;
+  goSave: () => void;
 }
 
-export function ListTab({ backend, user, household, items, savings, toast }: Props) {
+const vibrate = (ms = 12) => { try { navigator.vibrate?.(ms); } catch { /* nicht unterstützt */ } };
+
+export function ListTab({ backend, user, household, items, savings, toast, variant, online, goSave }: Props) {
   const [text, setText] = useState('');
   const [listening, setListening] = useState(false);
   const [live, setLive] = useState('');
+  const [showDone, setShowDone] = useState(false);
+  const [editId, setEditId] = useState<string | null>(null);
   const recRef = useRef<Listening | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const open = items.filter((i) => !i.done);
   const done = items.filter((i) => i.done);
+  const multi = household.members.length > 1;
 
-  const add = async (raw: string) => {
-    const parsed = parseShoppingText(raw);
+  const add = async (parsed: ParsedItem[]) => {
     if (!parsed.length) return;
-    // Gleiche Artikel zusammenführen statt doppelt anzulegen
-    const fresh: typeof parsed = [];
+    vibrate();
+    const fresh: ParsedItem[] = [];
     for (const p of parsed) {
       const existing = open.find((i) => i.name.toLowerCase() === p.name.toLowerCase() && i.unit === p.unit);
       if (existing) await backend.updateItem(household.id, existing.id, { qty: round2(existing.qty + p.qty) });
-      else fresh.push(p);
+      else {
+        // Bereits abgehakt? Dann wieder auf die Liste holen statt doppelt anzulegen
+        const old = done.find((i) => i.name.toLowerCase() === p.name.toLowerCase());
+        if (old) await backend.updateItem(household.id, old.id, { done: false, qty: p.qty, unit: p.unit });
+        else fresh.push(p);
+      }
     }
     if (fresh.length) await backend.addItems(household.id, user.uid, fresh);
+    backend.recordHistory(household.id, parsed);
     toast(parsed.length === 1 ? `${parsed[0].name} hinzugefügt` : `${parsed.length} Artikel hinzugefügt`);
   };
 
@@ -42,7 +59,7 @@ export function ListTab({ backend, user, household, items, savings, toast }: Pro
     e.preventDefault();
     const t = text;
     setText('');
-    await add(t);
+    await add(parseShoppingText(t));
   };
 
   const mic = () => {
@@ -52,10 +69,11 @@ export function ListTab({ backend, user, household, items, savings, toast }: Pro
       toast('Tippe auf das Mikrofon deiner Tastatur und sprich los.');
       return;
     }
+    vibrate(20);
     setLive('');
     const r = listen({
       onText: (t) => setLive(t),
-      onEnd: (t) => { setListening(false); setLive(''); recRef.current = null; if (t.trim()) add(t); },
+      onEnd: (t) => { setListening(false); setLive(''); recRef.current = null; if (t.trim()) add(parseShoppingText(t)); },
       onError: (m) => { setListening(false); setLive(''); toast(m); },
     });
     if (!r) { inputRef.current?.focus(); toast('Tippe auf das Mikrofon deiner Tastatur und sprich los.'); return; }
@@ -63,28 +81,70 @@ export function ListTab({ backend, user, household, items, savings, toast }: Pro
     setListening(true);
   };
 
+  const remove = (it: ItemDoc) => {
+    vibrate();
+    backend.deleteItems(household.id, [it.id]);
+    toast(`${it.name} gelöscht`, () => backend.restoreItems(household.id, [it]));
+  };
+  const toggle = (it: ItemDoc) => {
+    vibrate();
+    backend.updateItem(household.id, it.id, { done: !it.done });
+    if (!it.done && variant === 'v3') toast(`${it.name} im Wagen`, () => backend.updateItem(household.id, it.id, { done: false }));
+  };
+  const clearDone = () => {
+    const removed = [...done];
+    backend.deleteItems(household.id, removed.map((d) => d.id));
+    toast(`${removed.length} erledigte gelöscht`, () => backend.restoreItems(household.id, removed));
+  };
+
+  // Gruppiert nach Warengruppe in Supermarkt-Reihenfolge
+  const groups = (() => {
+    const m = new Map<string, ItemDoc[]>();
+    for (const it of open) {
+      const c = categorize(it.name).id;
+      if (!m.has(c)) m.set(c, []);
+      m.get(c)!.push(it);
+    }
+    return [...m.entries()].sort((a, b) => categoryOrder(a[0]) - categoryOrder(b[0]));
+  })();
+
+  const bestFor = (it: ItemDoc) => {
+    const a = savings?.analyses.find((x) => x.item.id === it.id);
+    if (!a) return null;
+    // Wenn Geschäfte gewählt sind, das Angebot dort zeigen
+    const chosen = household.selectedStores.filter((s) => a.bestByStore.has(s));
+    const pool = chosen.length ? chosen.map((s) => [s, a.bestByStore.get(s)!] as const) : [...a.bestByStore.entries()];
+    return pool.sort((x, y) => x[1].cost - y[1].cost)[0] ?? null;
+  };
+
+  const plan = savings && (household.selectedStores.length ? evaluatePlan(household.selectedStores, savings.analyses) : savings.plans[0]);
+  const edit = items.find((i) => i.id === editId) ?? null;
+
   return (
-    <div class="tab">
-      <header class="topbar">
-        <h1>Einkaufsliste</h1>
-        <span class="muted small">{household.name}</span>
+    <div class={`tab list-${variant}`}>
+      <header class="topbar row between">
+        <div>
+          <h1>Einkaufsliste</h1>
+          <span class="muted small">{household.name}</span>
+        </div>
+        <span class={`sync ${online ? 'on' : 'off'}`} role="status" aria-label={online ? 'Verbunden' : 'Offline'}>
+          <span class="dot" />{online ? 'Live' : 'Offline'}
+        </span>
       </header>
 
-      <form class="addbar" onSubmit={submit}>
-        <input
-          ref={inputRef}
-          name="add"
-          value={text}
-          onInput={(e) => setText(e.currentTarget.value)}
-          placeholder="z. B. 2 Liter Milch, Eier und Brot"
-          enterkeyhint="done"
-          autocomplete="off"
-          aria-label="Artikel hinzufügen"
-        />
-        <button class="iconbtn accent" aria-label="Hinzufügen" disabled={!text.trim()}><IconSend /></button>
-      </form>
+      {open.length > 0 && plan && plan.total > 0 && (
+        <button class="summary" onClick={goSave} data-testid="summary">
+          <span><strong>{open.length}</strong> {open.length === 1 ? 'Artikel' : 'Artikel'}</span>
+          <span>ca. <strong>{euro(plan.total)}</strong></span>
+          {plan.savings > 0 && <span class="save">{euro(plan.savings)} gespart</span>}
+        </button>
+      )}
 
-      {open.length === 0 && done.length === 0 && (
+      <AddBar inputRef={inputRef} text={text} setText={setText} onSubmit={submit} household={household} openNames={open.map((i) => i.name.toLowerCase())} />
+
+      <QuickChips household={household} openNames={new Set(open.map((i) => i.name.toLowerCase()))} onAdd={(p) => add([p])} />
+
+      {open.length === 0 && (
         <div class="empty">
           <p class="big-emoji" aria-hidden="true">🛒</p>
           <p><strong>Die Liste ist leer.</strong></p>
@@ -92,29 +152,60 @@ export function ListTab({ backend, user, household, items, savings, toast }: Pro
         </div>
       )}
 
-      <ul class="items" aria-label="Offene Artikel">
-        {open.map((it) => <ItemRow key={it.id} it={it} backend={backend} hid={household.id} savings={savings} />)}
-      </ul>
+      {groups.map(([cat, list]) => {
+        const c = CATEGORIES.find((x) => x.id === cat)!;
+        return (
+          <section class="group" key={cat} aria-label={c.name}>
+            <h2 class="group-h"><span aria-hidden="true">{c.emoji}</span> {c.name}</h2>
+            {variant === 'v2' ? (
+              <ul class="items">
+                {list.map((it) => <ItemRow key={it.id} it={it} backend={backend} hid={household.id} best={bestFor(it)} onToggle={toggle} onRemove={remove} who={multi ? household.memberNames[it.addedBy] : undefined} />)}
+              </ul>
+            ) : (
+              <ul class="tiles">
+                {list.map((it) => <Tile key={it.id} it={it} best={bestFor(it)} onToggle={toggle} onEdit={() => setEditId(it.id)} />)}
+              </ul>
+            )}
+          </section>
+        );
+      })}
 
       {done.length > 0 && (
         <section class="done-section">
           <div class="row between">
-            <h2 class="small-h">Erledigt ({done.length})</h2>
-            <button class="link" onClick={() => backend.deleteItems(household.id, done.map((d) => d.id))}>Erledigte löschen</button>
+            <button class="link left" onClick={() => setShowDone(!showDone)} aria-expanded={showDone}>
+              {variant === 'v3' ? 'Zuletzt gekauft' : 'Im Wagen'} ({done.length}) {showDone ? '▴' : '▾'}
+            </button>
+            <button class="link" onClick={clearDone}>Erledigte löschen</button>
           </div>
-          <ul class="items done">
-            {done.map((it) => <ItemRow key={it.id} it={it} backend={backend} hid={household.id} savings={null} />)}
-          </ul>
+          {showDone && (variant === 'v2' ? (
+            <ul class="items done">
+              {done.map((it) => <ItemRow key={it.id} it={it} backend={backend} hid={household.id} best={null} onToggle={toggle} onRemove={remove} />)}
+            </ul>
+          ) : (
+            <ul class="tiles done">
+              {done.map((it) => <Tile key={it.id} it={it} best={null} onToggle={toggle} onEdit={() => setEditId(it.id)} />)}
+            </ul>
+          ))}
         </section>
       )}
 
       {listening && (
         <div class="listening" role="status" aria-live="polite">
           <div class="pulse" />
-          <p>{live || 'Ich höre zu …'}</p>
+          <div class="listen-body">
+            <p>{live ? 'Ich habe verstanden:' : 'Ich höre zu …'}</p>
+            {live && (
+              <div class="chips preview">
+                {parseShoppingText(live).map((p, i) => <span class="chip on" key={i}>{p.qty !== 1 || p.unit !== 'Stk' ? `${formatQty(p.qty, p.unit)} ` : ''}{p.name}</span>)}
+              </div>
+            )}
+          </div>
           <button class="btn" onClick={() => recRef.current?.stop()}>Fertig</button>
         </div>
       )}
+
+      {edit && <EditSheet it={edit} backend={backend} hid={household.id} onClose={() => setEditId(null)} onRemove={(it) => { setEditId(null); remove(it); }} />}
 
       <button class={`mic-fab ${listening ? 'active' : ''}`} onClick={mic} aria-label={listening ? 'Aufnahme beenden' : 'Per Sprache hinzufügen'}>
         <IconMic size={30} />
@@ -123,35 +214,105 @@ export function ListTab({ backend, user, household, items, savings, toast }: Pro
   );
 }
 
-function ItemRow({ it, backend, hid, savings }: { it: ItemDoc; backend: Backend; hid: string; savings: SavingsResult | null }) {
+function AddBar({ inputRef, text, setText, onSubmit, household, openNames }: {
+  inputRef: preact.RefObject<HTMLInputElement>; text: string; setText: (s: string) => void; onSubmit: (e: Event) => void; household: Household; openNames: string[];
+}) {
+  const [focus, setFocus] = useState(false);
+  const last = text.split(/,|\sund\s/).pop()!.trim().toLowerCase();
+  const prefix = text.slice(0, text.length - text.split(/,|\sund\s/).pop()!.trimStart().length);
+  const suggestions = useMemo(() => {
+    if (last.length < 2) return [];
+    const hist = Object.values(household.history ?? {}).sort((a, b) => b.n - a.n).map((h) => h.name);
+    const pool = [...new Set([...hist, ...SUGGEST_WORDS])];
+    return pool.filter((w) => w.toLowerCase().startsWith(last) && w.toLowerCase() !== last && !openNames.includes(w.toLowerCase())).slice(0, 4);
+  }, [last, household.history]);
+
+  return (
+    <div class="addwrap">
+      <form class="addbar" onSubmit={onSubmit}>
+        <input
+          ref={inputRef}
+          name="add"
+          value={text}
+          onInput={(e) => setText(e.currentTarget.value)}
+          onFocus={() => setFocus(true)}
+          onBlur={() => setTimeout(() => setFocus(false), 150)}
+          placeholder="Was brauchst du?"
+          enterkeyhint="done"
+          autocomplete="off"
+          aria-label="Artikel hinzufügen"
+        />
+        <button class="iconbtn accent" aria-label="Hinzufügen" disabled={!text.trim()}><IconSend /></button>
+      </form>
+      {focus && suggestions.length > 0 && (
+        <ul class="suggest" role="listbox" aria-label="Vorschläge">
+          {suggestions.map((s) => (
+            <li key={s}><button type="button" role="option" onMouseDown={(e) => e.preventDefault()} onClick={() => { setText(prefix + s); inputRef.current?.focus(); }}>{s}</button></li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function QuickChips({ household, openNames, onAdd }: { household: Household; openNames: Set<string>; onAdd: (p: ParsedItem) => void }) {
+  const hist = Object.values(household.history ?? {}).sort((a, b) => b.n - a.n || b.t - a.t);
+  const base: ParsedItem[] = hist.length >= 6
+    ? hist.map((h) => ({ name: h.name, qty: h.qty || 1, unit: h.unit || 'Stk' }))
+    : [...hist.map((h) => ({ name: h.name, qty: h.qty || 1, unit: h.unit || 'Stk' as Unit })), ...STARTER.map((n) => ({ name: n, qty: 1, unit: 'Stk' as Unit }))];
+  const seen = new Set<string>();
+  const chips = base.filter((p) => { const k = p.name.toLowerCase(); if (seen.has(k) || openNames.has(k)) return false; seen.add(k); return true; }).slice(0, 12);
+  if (!chips.length) return null;
+  return (
+    <div class="quick" aria-label={hist.length ? 'Oft gekauft' : 'Schnell hinzufügen'}>
+      <span class="quick-label">{hist.length ? 'Oft gekauft' : 'Schnell hinzufügen'}</span>
+      <div class="quick-row">
+        {chips.map((p) => (
+          <button key={p.name} class="qchip" onClick={() => onAdd(p)} aria-label={`${p.name} hinzufügen`}>
+            <span aria-hidden="true">{categorize(p.name).emoji}</span> {p.name}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+type Best = readonly [string, { cost: number; offer: { coupon?: boolean; couponHint?: string; title: string } }] | null;
+
+function OfferBadge({ best }: { best: Best }) {
+  if (!best) return null;
+  return (
+    <span class={`badge ${best[1].offer.coupon ? 'coupon' : ''}`} title={best[1].offer.title}>
+      <IconTag size={13} /> {best[0]} · {euro(best[1].cost)}{best[1].offer.coupon ? ` · ${best[1].offer.couponHint ?? 'mit App/Coupon'}` : ''}
+    </span>
+  );
+}
+
+function ItemRow({ it, backend, hid, best, onToggle, onRemove, who }: {
+  it: ItemDoc; backend: Backend; hid: string; best: Best; onToggle: (i: ItemDoc) => void; onRemove: (i: ItemDoc) => void; who?: string;
+}) {
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(it.name);
-  const analysis = savings?.analyses.find((a) => a.item.id === it.id);
-  const best = analysis && [...analysis.bestByStore.entries()].sort((a, b) => a[1].cost - b[1].cost)[0];
+  useEffect(() => setName(it.name), [it.name]);
   const step = qtyStep(it.unit);
-
   const setQty = (q: number) => backend.updateItem(hid, it.id, { qty: Math.max(step, round2(q)) });
+  const save = () => { setEditing(false); if (name.trim() && name.trim() !== it.name) backend.updateItem(hid, it.id, { name: name.trim() }); };
 
   return (
     <li class={`item ${it.done ? 'is-done' : ''}`} data-testid="item">
-      <button class={`check ${it.done ? 'on' : ''}`} aria-label={it.done ? `${it.name} wieder offen` : `${it.name} abhaken`} onClick={() => backend.updateItem(hid, it.id, { done: !it.done })}>
+      <button class={`check ${it.done ? 'on' : ''}`} aria-label={it.done ? `${it.name} wieder offen` : `${it.name} abhaken`} onClick={() => onToggle(it)}>
         {it.done && <IconCheck size={16} />}
       </button>
       <div class="item-main">
         {editing ? (
-          <form onSubmit={(e) => { e.preventDefault(); setEditing(false); if (name.trim()) backend.updateItem(hid, it.id, { name: name.trim() }); }}>
-            <input class="inline-edit" value={name} autoFocus onInput={(e) => setName(e.currentTarget.value)} onBlur={() => { setEditing(false); if (name.trim() && name !== it.name) backend.updateItem(hid, it.id, { name: name.trim() }); }} aria-label="Name ändern" />
+          <form onSubmit={(e) => { e.preventDefault(); save(); }}>
+            <input class="inline-edit" value={name} autoFocus onInput={(e) => setName(e.currentTarget.value)} onBlur={save} aria-label="Name ändern" />
           </form>
         ) : (
           <button class="item-name" onClick={() => !it.done && setEditing(true)}>{it.name}</button>
         )}
-        <div class="item-sub">
-        {best && !it.done && (
-            <span class={`badge ${best[1].offer.coupon ? 'coupon' : ''}`}>
-              <IconTag size={13} /> {best[0]} · {euro(best[1].cost)}{best[1].offer.coupon ? ' · mit App/Coupon' : ''}
-            </span>
-          )}
-          {!it.done && (
+        {!it.done && (
+          <div class="item-sub">
             <div class="qty" aria-label="Menge">
               <button class="qbtn" aria-label="weniger" onClick={() => setQty(it.qty - step)}><IconMinus size={16} /></button>
               <span class="qval" data-testid="qty">{it.qty.toLocaleString('de-DE', { maximumFractionDigits: 2 })}</span>
@@ -160,10 +321,63 @@ function ItemRow({ it, backend, hid, savings }: { it: ItemDoc; backend: Backend;
               </select>
               <button class="qbtn" aria-label="mehr" onClick={() => setQty(it.qty + step)}><IconPlus size={16} /></button>
             </div>
-          )}
+            <OfferBadge best={best} />
+            {who && <span class="who" title={`hinzugefügt von ${who}`} aria-label={`von ${who}`}>{who.slice(0, 1).toUpperCase()}</span>}
+          </div>
+        )}
+      </div>
+      <button class="iconbtn ghost" aria-label={`${it.name} löschen`} onClick={() => onRemove(it)}><IconTrash size={18} /></button>
+    </li>
+  );
+}
+
+function Tile({ it, best, onToggle, onEdit }: { it: ItemDoc; best: Best; onToggle: (i: ItemDoc) => void; onEdit: () => void }) {
+  const c = categorize(it.name);
+  const showQty = it.qty !== 1 || it.unit !== 'Stk';
+  return (
+    <li class={`tile ${it.done ? 'is-done' : ''} ${best ? 'has-offer' : ''}`} data-testid="item">
+      <button class="tile-main" onClick={() => onToggle(it)} aria-label={it.done ? `${it.name} wieder offen` : `${it.name} abhaken`}>
+        <span class="tile-emoji" aria-hidden="true">{c.emoji}</span>
+        <span class="item-name">{it.name}</span>
+        <span class="tile-qty" data-testid="qty" aria-hidden={!showQty}>{showQty ? formatQty(it.qty, it.unit) : ''}</span>
+        {best && !it.done && <span class={`tile-price ${best[1].offer.coupon ? 'coupon' : ''}`}>{euro(best[1].cost)}</span>}
+      </button>
+      {!it.done && <button class="tile-edit" onClick={onEdit} aria-label={`${it.name} bearbeiten`}>⋯</button>}
+    </li>
+  );
+}
+
+function EditSheet({ it, backend, hid, onClose, onRemove }: { it: ItemDoc; backend: Backend; hid: string; onClose: () => void; onRemove: (i: ItemDoc) => void }) {
+  const [name, setName] = useState(it.name);
+  const step = qtyStep(it.unit);
+  const setQty = (q: number) => backend.updateItem(hid, it.id, { qty: Math.max(step, round2(q)) });
+  const close = () => { if (name.trim() && name.trim() !== it.name) backend.updateItem(hid, it.id, { name: name.trim() }); onClose(); };
+  useEffect(() => {
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') close(); };
+    window.addEventListener('keydown', esc);
+    return () => window.removeEventListener('keydown', esc);
+  });
+  return (
+    <div class="sheet-backdrop" onClick={(e) => { if (e.target === e.currentTarget) close(); }}>
+      <div class="sheet" role="dialog" aria-modal="true" aria-label={`${it.name} bearbeiten`}>
+        <div class="row between">
+          <span class="tile-emoji" aria-hidden="true">{categorize(it.name).emoji}</span>
+          <button class="iconbtn ghost" aria-label="Schließen" onClick={close}><IconClose /></button>
+        </div>
+        <label>Name<input value={name} onInput={(e) => setName(e.currentTarget.value)} aria-label="Name ändern" /></label>
+        <div class="qty big" aria-label="Menge">
+          <button class="qbtn" aria-label="weniger" onClick={() => setQty(it.qty - step)}><IconMinus /></button>
+          <span class="qval">{it.qty.toLocaleString('de-DE', { maximumFractionDigits: 2 })}</span>
+          <select class="unit" aria-label="Einheit" value={it.unit} onChange={(e) => backend.updateItem(hid, it.id, { unit: e.currentTarget.value as Unit })}>
+            {UNITS.map((u) => <option key={u} value={u}>{u}</option>)}
+          </select>
+          <button class="qbtn" aria-label="mehr" onClick={() => setQty(it.qty + step)}><IconPlus /></button>
+        </div>
+        <div class="row">
+          <button class="btn danger-outline" onClick={() => onRemove(it)}><IconTrash size={18} /> Löschen</button>
+          <button class="btn primary grow" onClick={close}>Fertig</button>
         </div>
       </div>
-      <button class="iconbtn ghost" aria-label={`${it.name} löschen`} onClick={() => backend.deleteItems(hid, [it.id])}><IconTrash size={18} /></button>
-    </li>
+    </div>
   );
 }

@@ -45,6 +45,31 @@ async function newPhone(device, ctxOpts = {}) {
 }
 const shot = async (page, name) => { if (shots) await page.screenshot({ path: path.join(shots, `${name}.png`) }); };
 const errors = [];
+const VARIANT = process.env.VARIANT ?? 'v2';
+const itemName = (p, n) => p.locator('.item-name').filter({ hasText: new RegExp('^' + n + '$') }).first();
+const row = (p, n) => p.getByTestId('item').filter({ has: p.locator('.item-name', { hasText: new RegExp('^' + n + '$') }) }).first();
+const qtyOf = async (p, n) => {
+  const t = (await row(p, n).getByTestId('qty').innerText()).trim();
+  return t === '' ? '1' : t.split(' ')[0];
+};
+const waitQty = async (p, n, v) => { for (let i = 0; i < 50; i++) { if ((await qtyOf(p, n)) === v) return; await p.waitForTimeout(100); } throw new Error(`${n}: Menge ${await qtyOf(p, n)} statt ${v}`); };
+async function withEditor(p, n, fn) {
+  if (VARIANT === 'v3') {
+    await p.getByRole('button', { name: `${n} bearbeiten` }).click();
+    const sheet = p.getByRole('dialog');
+    await fn(sheet);
+    await sheet.getByRole('button', { name: 'Fertig' }).click();
+    await sheet.waitFor({ state: 'detached' });
+  } else await fn(row(p, n));
+}
+async function showDone(p) {
+  const t = p.getByRole('button', { name: /^(Im Wagen|Zuletzt gekauft)/ });
+  if ((await t.getAttribute('aria-expanded')) !== 'true') await t.click();
+}
+async function removeItem(p, n) {
+  if (VARIANT === 'v3') { await p.getByRole('button', { name: `${n} bearbeiten` }).click(); await p.getByRole('dialog').getByRole('button', { name: 'Löschen' }).click(); }
+  else await p.getByRole('button', { name: `${n} löschen` }).click();
+}
 const logs = [];
 
 const ctx = await newPhone('iPhone 13');
@@ -88,53 +113,82 @@ await step('Mehrere Artikel per Satz mit Mengen', async () => {
   await page.getByRole('button', { name: 'Hinzufügen', exact: true }).click();
   await page.getByTestId('item').nth(4).waitFor();
   const names = await page.locator('.item-name').allInnerTexts();
-  assert.deepEqual(names, ['Milch', 'Kaffee', 'Hackfleisch', 'Butter', 'Klopapier']);
-  const qtys = await page.getByTestId('qty').allInnerTexts();
-  assert.deepEqual(qtys, ['2', '1', '500', '1', '1']);
+  // nach Warengruppen sortiert: Milch & Käse, Fleisch, Kaffee, Haushalt
+  assert.deepEqual(names, ['Milch', 'Butter', 'Hackfleisch', 'Kaffee', 'Klopapier']);
+  assert.deepEqual([await qtyOf(page, 'Milch'), await qtyOf(page, 'Kaffee'), await qtyOf(page, 'Hackfleisch'), await qtyOf(page, 'Butter')], ['2', '1', '500', '1']);
+  await page.getByRole('heading', { name: /Milch & Käse/ }).waitFor();
 });
 
 await step('Angebots-Hinweis an Artikeln', async () => {
-  await page.locator('.badge').first().waitFor();
-  const badge = await page.getByTestId('item').nth(1).locator('.badge').innerText();
-  assert.match(badge, /Kaufland Haßfurt · 4,99/);
-  const butter = await page.getByTestId('item').nth(3).locator('.badge').innerText();
-  assert.match(butter, /mit App\/Coupon/);
+  const sel = VARIANT === 'v3' ? '.tile-price' : '.badge';
+  await page.locator(sel).first().waitFor();
+  assert.match(await row(page, 'Kaffee').locator(sel).innerText(), VARIANT === 'v3' ? /4,99/ : /Kaufland Haßfurt · 4,99/);
+  if (VARIANT === 'v2') assert.match(await row(page, 'Butter').locator(sel).innerText(), /nur mit Lidl Plus/);
+  else assert.ok(await row(page, 'Butter').locator('.tile-price.coupon').count());
+  await page.getByTestId('summary').waitFor();
   await shot(page, '04-liste');
 });
 
 await step('Menge mit Plus und Minus ändern', async () => {
-  const row = page.getByTestId('item').nth(0);
-  await row.getByRole('button', { name: 'mehr' }).click();
-  await page.waitForFunction(() => document.querySelectorAll('[data-testid="qty"]')[0]?.textContent === '2,5');
-  await row.getByRole('button', { name: 'weniger' }).click();
-  await row.getByRole('button', { name: 'weniger' }).click();
-  await page.waitForFunction(() => document.querySelectorAll('[data-testid="qty"]')[0]?.textContent === '1,5');
-  await row.getByRole('button', { name: 'mehr' }).click();
-  await page.waitForFunction(() => document.querySelectorAll('[data-testid="qty"]')[0]?.textContent === '2');
+  await withEditor(page, 'Milch', async (ed) => { await ed.getByRole('button', { name: 'mehr' }).click(); });
+  await waitQty(page, 'Milch', '2,5');
+  await withEditor(page, 'Milch', async (ed) => {
+    await ed.getByRole('button', { name: 'weniger' }).click();
+    await ed.getByRole('button', { name: 'weniger' }).click();
+  });
+  await waitQty(page, 'Milch', '1,5');
+  await withEditor(page, 'Milch', async (ed) => { await ed.getByRole('button', { name: 'mehr' }).click(); });
+  await waitQty(page, 'Milch', '2');
 });
 
 await step('Gleicher Artikel wird zusammengeführt', async () => {
   await page.getByLabel('Artikel hinzufügen').fill('1 Liter Milch');
   await page.keyboard.press('Enter');
-  await page.waitForFunction(() => document.querySelectorAll('[data-testid="qty"]')[0]?.textContent === '3');
+  await waitQty(page, 'Milch', '3');
   assert.equal(await page.getByTestId('item').count(), 5);
 });
 
 await step('Einheit umstellen', async () => {
-  await page.getByTestId('item').nth(4).getByLabel('Einheit').selectOption('Rolle');
-  await page.waitForFunction(() => document.querySelectorAll('select.unit')[4]?.value === 'Rolle');
-  await page.getByTestId('item').nth(4).getByLabel('Einheit').selectOption('Pck');
+  await withEditor(page, 'Klopapier', async (ed) => { await ed.getByLabel('Einheit').selectOption('Rolle'); });
+  await page.waitForTimeout(300);
+  if (VARIANT === 'v2') assert.equal(await row(page, 'Klopapier').getByLabel('Einheit').inputValue(), 'Rolle');
+  else assert.match(await row(page, 'Klopapier').getByTestId('qty').innerText(), /Rolle/);
+  await withEditor(page, 'Klopapier', async (ed) => { await ed.getByLabel('Einheit').selectOption('Pck'); });
 });
 
-await step('Name antippen und ändern', async () => {
-  await page.getByRole('button', { name: 'Klopapier', exact: true }).click();
-  await page.getByLabel('Name ändern').fill('Toilettenpapier');
-  await page.keyboard.press('Enter');
-  await page.getByRole('button', { name: 'Toilettenpapier', exact: true }).waitFor();
+await step('Name ändern', async () => {
+  if (VARIANT === 'v3') {
+    await withEditor(page, 'Klopapier', async (ed) => { await ed.getByLabel('Name ändern').fill('Toilettenpapier'); });
+  } else {
+    await page.getByRole('button', { name: 'Klopapier', exact: true }).click();
+    await page.getByLabel('Name ändern').fill('Toilettenpapier');
+    await page.keyboard.press('Enter');
+  }
+  await itemName(page, 'Toilettenpapier').waitFor();
+});
+
+await step('Löschen und Rückgängig', async () => {
+  await removeItem(page, 'Butter');
+  await itemName(page, 'Butter').waitFor({ state: 'detached' });
+  await page.getByRole('button', { name: 'Rückgängig' }).click();
+  await itemName(page, 'Butter').waitFor();
+});
+
+await step('Vorschläge beim Tippen und Oft-gekauft-Leiste', async () => {
+  await page.getByLabel('Artikel hinzufügen').fill('Zahnp');
+  await page.getByRole('option', { name: 'Zahnpasta' }).click();
+  assert.equal(await page.getByLabel('Artikel hinzufügen').inputValue(), 'Zahnpasta');
+  await page.getByLabel('Artikel hinzufügen').fill('');
+  // Bereits auf der Liste stehende Artikel werden nicht angeboten
+  assert.equal(await page.getByRole('button', { name: 'Milch hinzufügen' }).count(), 0);
+  await page.getByRole('button', { name: 'Eier hinzufügen' }).click();
+  await itemName(page, 'Eier').waitFor();
+  await removeItem(page, 'Eier');
+  await itemName(page, 'Eier').waitFor({ state: 'detached' });
 });
 
 await step('Sparen: bester Vorschlag mit Kosten und Ersparnis', async () => {
-  await page.getByRole('button', { name: 'Sparen', exact: true }).click();
+  await page.getByRole('button', { name: /^Sparen/ }).click();
   const best = page.getByTestId('best-plan');
   await best.waitFor();
   const t = await best.innerText();
@@ -181,21 +235,21 @@ await step('In der Tour abhaken', async () => {
 });
 
 await step('Neuen Ort hinzufügen (Angebote folgen)', async () => {
-  await page.getByRole('button', { name: 'Mehr', exact: true }).click();
+  await page.getByRole('button', { name: /^Mehr/ }).click();
   await page.getByRole('heading', { name: 'Orte' }).waitFor();
   await page.getByLabel('Postleitzahl').fill('97080');
   await page.getByLabel('Ortsname').fill('Würzburg');
   await page.getByRole('button', { name: 'Hinzufügen', exact: true }).click();
   await page.getByText('Würzburg', { exact: false }).first().waitFor();
-  await page.getByRole('button', { name: 'Sparen', exact: true }).click();
+  await page.getByRole('button', { name: /^Sparen/ }).click();
   await page.getByText('Angebote für Würzburg werden vorbereitet').waitFor();
-  await page.getByRole('button', { name: 'Mehr', exact: true }).click();
+  await page.getByRole('button', { name: /^Mehr/ }).click();
   await page.getByRole('button', { name: 'Würzburg entfernen' }).click();
 });
 
 let code = '';
 await step('Haushaltscode in den Einstellungen', async () => {
-  await page.getByRole('button', { name: 'Mehr', exact: true }).click();
+  await page.getByRole('button', { name: /^Mehr/ }).click();
   code = (await page.getByTestId('household-code').innerText()).trim();
   assert.match(code, /^[A-Z0-9]{8}$/);
   await shot(page, '07-einstellungen');
@@ -208,7 +262,7 @@ await step('Liste wird live auf zweitem Tab aktualisiert', async () => {
   await page.getByRole('button', { name: /^Liste/ }).click();
   await page.getByLabel('Artikel hinzufügen').fill('Bananen');
   await page.keyboard.press('Enter');
-  await p2.getByRole('button', { name: 'Bananen', exact: true }).waitFor({ timeout: 5000 });
+  await itemName(p2, 'Bananen').waitFor({ timeout: 5000 });
   await p2.close();
 });
 
@@ -222,9 +276,9 @@ await step('Freundin (Android) tritt per Einladungslink bei und sieht die Liste'
   await anna.getByLabel('Dein Name').fill('Anna');
   await shot(anna, '02-beitreten');
   await anna.getByRole('button', { name: 'Beitreten' }).click();
-  try { await anna.getByRole('button', { name: 'Bananen', exact: true }).waitFor({ timeout: 30000 }); }
+  try { await itemName(anna, 'Bananen').waitFor({ timeout: 30000 }); }
   catch (e) { if (shots) await anna.screenshot({ path: path.join(shots, 'anna-fehler.png') }); console.log('ANNA', (await anna.locator('body').innerText()).slice(0, 300)); throw e; }
-  await anna.getByRole('button', { name: 'Mehr', exact: true }).click();
+  await anna.getByRole('button', { name: /^Mehr/ }).click();
   await anna.getByText('Mitglieder: Uwe, Anna').waitFor();
 });
 
@@ -232,11 +286,12 @@ await step('Synchronisierung iPhone ↔ Android in beide Richtungen', async () =
   await anna.getByRole('button', { name: /^Liste/ }).click();
   await anna.getByLabel('Artikel hinzufügen').fill('3 Flaschen Apfelsaft');
   await anna.keyboard.press('Enter');
-  await page.getByRole('button', { name: 'Apfelsaft', exact: true }).waitFor({ timeout: 5000 });
+  await itemName(page, 'Apfelsaft').waitFor({ timeout: 5000 });
   await page.getByRole('button', { name: 'Bananen abhaken' }).click();
+  await showDone(anna);
   await anna.getByRole('button', { name: 'Bananen wieder offen' }).waitFor({ timeout: 5000 });
-  await anna.getByRole('button', { name: 'Apfelsaft löschen' }).click();
-  await page.getByRole('button', { name: 'Apfelsaft', exact: true }).waitFor({ state: 'detached', timeout: 5000 });
+  await removeItem(anna, 'Apfelsaft');
+  await itemName(page, 'Apfelsaft').waitFor({ state: 'detached', timeout: 5000 });
 });
 
 await step('Freund mit eigenem Haushalt sieht nichts von euch', async () => {
@@ -248,10 +303,10 @@ await step('Freund mit eigenem Haushalt sieht nichts von euch', async () => {
   await max.getByText('Die Liste ist leer.').waitFor();
   await max.getByLabel('Artikel hinzufügen').fill('Bier');
   await max.keyboard.press('Enter');
-  await max.getByRole('button', { name: 'Bier', exact: true }).waitFor();
+  await itemName(max, 'Bier').waitFor();
   await page.waitForTimeout(1500);
-  assert.equal(await page.getByRole('button', { name: 'Bier', exact: true }).count(), 0);
-  await max.getByRole('button', { name: 'Mehr', exact: true }).click();
+  assert.equal(await page.locator('.item-name', { hasText: /^Bier$/ }).count(), 0);
+  await max.getByRole('button', { name: /^Mehr/ }).click();
   assert.notEqual((await max.getByTestId('household-code').innerText()).trim(), code);
   await mctx.close();
 });
@@ -269,7 +324,7 @@ await step('Falscher Code wird abgelehnt', async () => {
 });
 
 await step('Neuer Code: alter Code geht nicht mehr', async () => {
-  await page.getByRole('button', { name: 'Mehr', exact: true }).click();
+  await page.getByRole('button', { name: /^Mehr/ }).click();
   await page.getByRole('button', { name: 'Neuen Code erzeugen' }).click();
   await page.getByRole('button', { name: 'Neuen Code erzeugen' }).click();
   await page.waitForFunction((old) => document.querySelector('[data-testid="household-code"]')?.textContent !== old, code);
@@ -292,7 +347,8 @@ await step('Abmelden und mit Code auf neuem Handy wieder hinein', async () => {
   await page.getByLabel('Haushaltscode').fill(code);
   await page.getByRole('button', { name: 'Beitreten' }).click();
   await page.getByRole('button', { name: /^Liste/ }).click();
-  await page.getByRole('button', { name: 'Bananen', exact: true }).waitFor();
+  await showDone(page);
+  await itemName(page, 'Bananen').waitFor();
 });
 
 await step('Android-Handy: Layout ohne seitliches Scrollen', async () => {

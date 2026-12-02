@@ -9,7 +9,10 @@ import type { KnownPrice } from './lib/savings';
 import { computeSavings, priceKey } from './lib/savings';
 import { WelcomeScreen } from './ui/auth';
 import { IconList, IconMore, IconPiggy, IconRoute } from './ui/icons';
-import { ListTab } from './ui/listTab';
+import { ListTab, type Variant } from './ui/listTab';
+
+const VARIANT: Variant = import.meta.env.VITE_VARIANT === 'v3' ? 'v3' : 'v2';
+document.documentElement.dataset.variant = VARIANT;
 import { MoreTab } from './ui/moreTab';
 import { SaveTab } from './ui/saveTab';
 import { TourTab } from './ui/tourTab';
@@ -49,15 +52,23 @@ function App() {
   const [prices, setPrices] = useState<KnownPrice[]>([]);
   const [offers, setOffers] = useState<OffersState | null>(null);
   const [tab, setTab] = useState<Tab>(() => (location.hash.slice(1) as Tab) || 'liste');
-  const [toastMsg, setToastMsg] = useState('');
+  const [toastMsg, setToastMsg] = useState<{ msg: string; undo?: () => void } | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout>>();
+  const [online, setOnline] = useState(navigator.onLine);
+  useEffect(() => {
+    const on = () => setOnline(true);
+    const off = () => setOnline(false);
+    window.addEventListener('online', on);
+    window.addEventListener('offline', off);
+    return () => { window.removeEventListener('online', on); window.removeEventListener('offline', off); };
+  }, []);
   const joinCode = useMemo(readJoinCode, []);
   const welcomeSeen = useRef(false);
 
-  const toast = (m: string) => {
-    setToastMsg(m);
+  const toast = (msg: string, undo?: () => void) => {
+    setToastMsg({ msg, undo });
     clearTimeout(toastTimer.current);
-    toastTimer.current = setTimeout(() => setToastMsg(''), 2600);
+    toastTimer.current = setTimeout(() => setToastMsg(null), undo ? 5000 : 2600);
   };
 
   useEffect(() => { createBackend().then(setBackend); }, []);
@@ -128,7 +139,7 @@ function App() {
   return (
     <div class="app">
       <main>
-        {tab === 'liste' && <ListTab backend={backend} user={user} household={household} items={items} savings={savings} toast={toast} />}
+        {tab === 'liste' && <ListTab backend={backend} user={user} household={household} items={items} savings={savings} toast={toast} variant={VARIANT} online={online} goSave={() => setTab('sparen')} />}
         {tab === 'sparen' && <SaveTab backend={backend} household={household} savings={savings} offers={offers} allStores={allStores} goTour={() => setTab('tour')} toast={toast} />}
         {tab === 'tour' && <TourTab backend={backend} household={household} items={items} savings={savings} goSave={() => setTab('sparen')} />}
         {tab === 'mehr' && <MoreTab backend={backend} user={user} household={household} prices={prices} toast={toast} />}
@@ -139,7 +150,12 @@ function App() {
         <TabBtn id="tour" cur={tab} set={setTab} label="Tour"><IconRoute /></TabBtn>
         <TabBtn id="mehr" cur={tab} set={setTab} label="Mehr"><IconMore /></TabBtn>
       </nav>
-      {toastMsg && <div class="toast" role="status">{toastMsg}</div>}
+      {toastMsg && (
+        <div class="toast" role="status">
+          <span>{toastMsg.msg}</span>
+          {toastMsg.undo && <button class="toast-undo" onClick={() => { toastMsg.undo!(); setToastMsg(null); }}>Rückgängig</button>}
+        </div>
+      )}
     </div>
   );
 }

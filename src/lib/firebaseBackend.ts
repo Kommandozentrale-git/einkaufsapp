@@ -4,10 +4,10 @@ import { getAuth, onAuthStateChanged, signInAnonymously, signOut, connectAuthEmu
 import {
   initializeFirestore, persistentLocalCache, persistentMultipleTabManager,
   doc, collection, onSnapshot, setDoc, updateDoc, deleteDoc, getDoc, writeBatch,
-  arrayUnion, arrayRemove, serverTimestamp, deleteField, connectFirestoreEmulator,
+  arrayUnion, arrayRemove, serverTimestamp, deleteField, connectFirestoreEmulator, increment,
 } from 'firebase/firestore';
 import type { Backend, Household, ItemDoc, User, Unsub } from './backend';
-import { DEFAULT_PLACES, FriendlyError, friendlyAuthError, randomCode, saveName, savedName } from './backend';
+import { DEFAULT_PLACES, FriendlyError, friendlyAuthError, historyKey, randomCode, saveName, savedName } from './backend';
 import type { KnownPrice } from './savings';
 
 export interface FirebaseConfig {
@@ -148,7 +148,7 @@ export class FirebaseBackend implements Backend {
         misses = 0;
         cb({
           id: hid, name: d.name, code: d.code ?? '', members: d.members ?? [], memberNames: d.memberNames ?? {},
-          places: d.places ?? DEFAULT_PLACES, selectedStores: d.selectedStores ?? [], maxStores: d.maxStores ?? 2,
+          places: d.places ?? DEFAULT_PLACES, selectedStores: d.selectedStores ?? [], maxStores: d.maxStores ?? 2, history: d.history ?? {},
         });
       }, (e) => { if (debug) console.log('DBG household-error', e.code); if (!stopped) gone(); });
     };
@@ -186,6 +186,23 @@ export class FirebaseBackend implements Backend {
     const batch = writeBatch(this.db);
     for (const id of ids) batch.delete(doc(this.db, 'households', hid, 'items', id));
     await batch.commit();
+  }
+  async restoreItems(hid: string, items: ItemDoc[]) {
+    const batch = writeBatch(this.db);
+    for (const { id, ...rest } of items) batch.set(doc(this.db, 'households', hid, 'items', id), rest);
+    await batch.commit();
+  }
+  async recordHistory(hid: string, items: { name: string; qty: number; unit: ItemDoc['unit'] }[]) {
+    const patch: Record<string, unknown> = {};
+    for (const it of items) {
+      const k = historyKey(it.name);
+      patch[`history.${k}.name`] = it.name;
+      patch[`history.${k}.unit`] = it.unit;
+      patch[`history.${k}.qty`] = it.qty;
+      patch[`history.${k}.n`] = increment(1);
+      patch[`history.${k}.t`] = Date.now();
+    }
+    await updateDoc(doc(this.db, 'households', hid), patch as Record<string, never>).catch(() => undefined);
   }
   watchPrices(hid: string, cb: (p: KnownPrice[]) => void): Unsub {
     return resilient((onErr) => onSnapshot(collection(this.db, 'households', hid, 'prices'), (s) => cb(s.docs.map((d) => d.data() as KnownPrice)), onErr));

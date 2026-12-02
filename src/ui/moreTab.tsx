@@ -3,6 +3,13 @@ import type { Backend, Household, User } from '../lib/backend';
 import type { KnownPrice } from '../lib/savings';
 import { euro, priceKey } from '../lib/savings';
 import { IconTrash } from './icons';
+import { APP_ROOT } from '../lib/offers';
+
+const VERSIONS = [
+  { path: '', name: 'Version 1', desc: 'Klassische Liste' },
+  { path: 'v2/', name: 'Version 2', desc: 'Liste nach Warengruppen' },
+  { path: 'v3/', name: 'Version 3', desc: 'Kacheln zum Antippen' },
+];
 
 interface Props {
   backend: Backend;
@@ -130,6 +137,21 @@ export function MoreTab({ backend, user, household, prices, toast }: Props) {
           )}
         </section>
       )}
+
+      <section class="card stack" aria-label="Darstellung">
+        <h2>Darstellung</h2>
+        <div class="versions">
+          {VERSIONS.map((v) => {
+            const href = APP_ROOT + v.path;
+            const current = import.meta.env.BASE_URL === href;
+            return (
+              <a key={v.path} class={`version ${current ? 'on' : ''}`} href={href} aria-current={current ? 'page' : undefined}>
+                <strong>{v.name}</strong><span class="muted small">{v.desc}</span>
+              </a>
+            );
+          })}
+        </div>
+      </section>
 
       <section class="card stack">
         <h2>Dieses Gerät</h2>

@@ -1,7 +1,7 @@
 // Lokaler Speicher als Backend: für Vorschau ohne Firebase und für automatische Tests.
 // Synchronisiert zwischen Tabs desselben Browsers über das storage-Event.
 import type { Backend, Household, ItemDoc, User, Unsub } from './backend';
-import { DEFAULT_PLACES, FriendlyError, randomCode, saveName, savedName } from './backend';
+import { DEFAULT_PLACES, FriendlyError, historyKey, randomCode, saveName, savedName } from './backend';
 import type { KnownPrice } from './savings';
 
 interface DB {
@@ -95,7 +95,7 @@ export class LocalBackend implements Backend {
     db.invites[code] = { hid };
     db.households[hid] = {
       name, code, members: [user.uid], memberNames: { [user.uid]: user.name },
-      places: DEFAULT_PLACES, selectedStores: [], maxStores: 2,
+      places: DEFAULT_PLACES, selectedStores: [], maxStores: 2, history: {},
     };
     db.userHousehold[user.uid] = hid;
     this.save(db);
@@ -129,7 +129,7 @@ export class LocalBackend implements Backend {
       const s = JSON.stringify(h ?? null);
       if (s === last) return;
       last = s;
-      cb(h ? { id: hid, ...h } : null);
+      cb(h ? { id: hid, ...h, history: h.history ?? {} } : null);
     });
   }
   async updateHousehold(hid: string, patch: Partial<Household>) {
@@ -175,6 +175,24 @@ export class LocalBackend implements Backend {
   async deleteItems(hid: string, ids: string[]) {
     const db = this.load();
     for (const id of ids) delete db.items[hid]?.[id];
+    this.save(db);
+  }
+  async restoreItems(hid: string, items: ItemDoc[]) {
+    const db = this.load();
+    db.items[hid] ??= {};
+    for (const { id, ...rest } of items) db.items[hid][id] = rest;
+    this.save(db);
+  }
+  async recordHistory(hid: string, items: { name: string; qty: number; unit: ItemDoc['unit'] }[]) {
+    const db = this.load();
+    const h = db.households[hid];
+    if (!h) return;
+    h.history ??= {};
+    for (const it of items) {
+      const k = historyKey(it.name);
+      const prev = h.history[k];
+      h.history[k] = { name: it.name, unit: it.unit, qty: it.qty, n: (prev?.n ?? 0) + 1, t: Date.now() };
+    }
     this.save(db);
   }
   watchPrices(hid: string, cb: (p: KnownPrice[]) => void): Unsub {
