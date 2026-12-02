@@ -288,3 +288,46 @@ input.plz { width: 92px; flex: none; }
 @keyframes toast-in { from { opacity: 0; transform: translate(-50%, 8px); } to { opacity: 1; transform: translate(-50%, 0); } }
 /* Einheit gut lesbar und als Auswahl erkennbar */
 .unit { color: var(--text); font-weight: 600; min-width: 44px; padding: 4px 14px 4px 6px; background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%); background-position: right 5px center, right 1px center; background-size: 4px 4px, 4px 4px; background-repeat: no-repeat; }
+
+/* Produkt wählen */
+.sheet.tall { max-height: 86vh; overflow-y: auto; }
+.sheet-title { font-size: 19px; margin: 0; }
+.chips.scroll { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; scrollbar-width: none; }
+.chips.scroll .chip { flex: none; }
+.picklist { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.pick { width: 100%; display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 14px; border: 1px solid var(--line); background: var(--surface); color: var(--text); text-align: left; }
+.pick.on { border-color: var(--accent); background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); }
+.pick img, .pick-img { width: 48px; height: 48px; border-radius: 10px; object-fit: contain; background: #fff; flex: none; }
+.pick-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.pick-main strong { font-size: 15px; font-weight: 600; overflow-wrap: break-word; hyphens: auto; }
+.pick-price { font-weight: 800; white-space: nowrap; display: flex; flex-direction: column; align-items: flex-end; }
+.pick-price s { font-weight: 500; font-size: 12px; color: var(--muted); }
+.pick.auto { justify-content: flex-start; }
+.badge.pick-btn { border: 0; cursor: pointer; }
+.badge.choose { background: var(--surface-2); color: var(--muted); }
+.item-note { font-size: 13px; color: var(--muted); }
+.tile-note { font-size: 11px; color: var(--muted); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.btn.pickrow { width: 100%; display: flex; align-items: center; gap: 10px; text-align: left; background: var(--surface-2); color: var(--text); }
+.remembered { margin: 0; padding: 8px 12px; border-radius: 12px; background: var(--accent-soft); }
+
+/* Favoriten */
+.fav-add { display: grid; gap: 10px; }
+.big-btn { display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 54px; font-size: 17px; }
+.center { text-align: center; margin: -4px 0 0; }
+.favlist { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 10px; }
+.fav { display: grid; gap: 8px; }
+.fav-draft { display: grid; gap: 10px; margin-top: 12px; border: 2px solid var(--accent); }
+.fav-row { display: flex; gap: 12px; align-items: center; }
+.fav-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.fav-name { font-size: 16px; overflow-wrap: break-word; hyphens: auto; }
+.fav-img { width: 60px; height: 60px; border-radius: 14px; object-fit: contain; background: #fff; flex: none; border: 1px solid var(--line); }
+.fav-img.emoji { display: grid; place-items: center; font-size: 32px; background: var(--surface-2); border: 0; }
+.fav-offers { display: grid; gap: 4px; justify-items: start; }
+.fav-offers details summary { color: var(--accent); cursor: pointer; font-weight: 600; }
+.fav-more { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 4px; }
+.btn.soft { background: var(--accent-soft); color: var(--accent); border: 0; display: flex; align-items: center; justify-content: center; gap: 6px; }
+.btn.ghost { display: flex; align-items: center; justify-content: center; gap: 6px; }
+.feature { align-items: flex-start; }
+.feature-text { display: flex; flex-direction: column; gap: 2px; }
+.tag { font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); vertical-align: 1px; }
+.tag.try { background: var(--warn-soft); color: var(--warn-ink); }

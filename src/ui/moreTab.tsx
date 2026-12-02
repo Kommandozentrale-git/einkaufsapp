@@ -4,6 +4,7 @@ import type { KnownPrice } from '../lib/savings';
 import { euro, priceKey } from '../lib/savings';
 import { IconTrash } from './icons';
 import { APP_ROOT } from '../lib/offers';
+import { BausteineCard } from './bausteine';
 
 const VERSIONS = [
   { path: '', name: 'Version 1', desc: 'Klassische Liste' },
@@ -91,6 +92,8 @@ export function MoreTab({ backend, user, household, prices, toast }: Props) {
           )}
         </div>
       </section>
+
+      <BausteineCard />
 
       <section class="card stack">
         <h2>Orte</h2>

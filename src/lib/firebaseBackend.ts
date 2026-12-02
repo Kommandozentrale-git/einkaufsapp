@@ -6,7 +6,7 @@ import {
   doc, collection, onSnapshot, setDoc, updateDoc, deleteDoc, getDoc, writeBatch,
   arrayUnion, arrayRemove, serverTimestamp, deleteField, connectFirestoreEmulator, increment,
 } from 'firebase/firestore';
-import type { Backend, Household, ItemDoc, User, Unsub } from './backend';
+import type { Backend, FavoriteDoc, Household, ItemDoc, User, Unsub } from './backend';
 import { DEFAULT_PLACES, FriendlyError, friendlyAuthError, historyKey, randomCode, saveName, savedName } from './backend';
 import type { KnownPrice } from './savings';
 
@@ -175,7 +175,7 @@ export class FirebaseBackend implements Backend {
     const batch = writeBatch(this.db);
     let t = Date.now();
     for (const it of items) {
-      batch.set(doc(collection(this.db, 'households', hid, 'items')), { ...it, done: false, addedBy: uid, createdAt: t++ });
+      batch.set(doc(collection(this.db, 'households', hid, 'items')), JSON.parse(JSON.stringify({ ...it, done: false, addedBy: uid, createdAt: t++ })));
     }
     await batch.commit();
   }
@@ -203,6 +203,24 @@ export class FirebaseBackend implements Backend {
       patch[`history.${k}.t`] = Date.now();
     }
     await updateDoc(doc(this.db, 'households', hid), patch as Record<string, never>).catch(() => undefined);
+  }
+  async rememberChoice(hid: string, name: string, pref: import('./backend').Preference | null) {
+    const k = historyKey(name);
+    await updateDoc(doc(this.db, 'households', hid), { [`history.${k}.name`]: name, [`history.${k}.pref`]: pref ? JSON.parse(JSON.stringify(pref)) : deleteField() } as Record<string, never>).catch(() => undefined);
+  }
+  watchFavorites(hid: string, cb: (f: FavoriteDoc[]) => void): Unsub {
+    return resilient((onErr) => onSnapshot(collection(this.db, 'households', hid, 'favorites'), (s) => cb(s.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<FavoriteDoc, 'id'>) })).sort((a, b) => b.createdAt - a.createdAt)), onErr));
+  }
+  async addFavorite(hid: string, f: Omit<FavoriteDoc, 'id'>) {
+    const ref = doc(collection(this.db, 'households', hid, 'favorites'));
+    await setDoc(ref, JSON.parse(JSON.stringify(f)));
+    return ref.id;
+  }
+  async updateFavorite(hid: string, id: string, patch: Partial<Omit<FavoriteDoc, 'id'>>) {
+    await updateDoc(doc(this.db, 'households', hid, 'favorites', id), JSON.parse(JSON.stringify(patch)));
+  }
+  async deleteFavorite(hid: string, id: string) {
+    await deleteDoc(doc(this.db, 'households', hid, 'favorites', id));
   }
   watchPrices(hid: string, cb: (p: KnownPrice[]) => void): Unsub {
     return resilient((onErr) => onSnapshot(collection(this.db, 'households', hid, 'prices'), (s) => cb(s.docs.map((d) => d.data() as KnownPrice)), onErr));

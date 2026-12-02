@@ -8,8 +8,10 @@ import { loadOffers, type OffersState } from './lib/offers';
 import type { KnownPrice } from './lib/savings';
 import { computeSavings, priceKey } from './lib/savings';
 import { WelcomeScreen } from './ui/auth';
-import { IconList, IconMore, IconPiggy, IconRoute } from './ui/icons';
+import { IconList, IconMore, IconPiggy, IconRoute, IconStar } from './ui/icons';
 import { ListTab, type Variant } from './ui/listTab';
+import { FavoritesTab } from './ui/favoritesTab';
+import { useFeature } from './ui/bausteine';
 
 const VARIANT: Variant = import.meta.env.VITE_VARIANT === 'v3' ? 'v3' : 'v2';
 document.documentElement.dataset.variant = VARIANT;
@@ -32,7 +34,7 @@ async function createBackend(): Promise<Backend> {
   return new LocalBackend();
 }
 
-type Tab = 'liste' | 'sparen' | 'tour' | 'mehr';
+type Tab = 'liste' | 'favoriten' | 'sparen' | 'tour' | 'mehr';
 
 function readJoinCode(): string {
   const p = new URLSearchParams(location.search).get('beitreten');
@@ -52,6 +54,7 @@ function App() {
   const [prices, setPrices] = useState<KnownPrice[]>([]);
   const [offers, setOffers] = useState<OffersState | null>(null);
   const [tab, setTab] = useState<Tab>(() => (location.hash.slice(1) as Tab) || 'liste');
+  const featFav = useFeature('favoriten');
   const [toastMsg, setToastMsg] = useState<{ msg: string; undo?: () => void } | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout>>();
   const [online, setOnline] = useState(navigator.onLine);
@@ -139,13 +142,15 @@ function App() {
   return (
     <div class="app">
       <main>
-        {tab === 'liste' && <ListTab backend={backend} user={user} household={household} items={items} savings={savings} toast={toast} variant={VARIANT} online={online} goSave={() => setTab('sparen')} />}
+        {tab === 'liste' && <ListTab backend={backend} user={user} household={household} items={items} savings={savings} toast={toast} variant={VARIANT} online={online} goSave={() => setTab('sparen')} offers={offers?.offers ?? []} />}
+        {tab === 'favoriten' && featFav && <FavoritesTab backend={backend} user={user} household={household} items={items} offers={offers?.offers ?? []} toast={toast} />}
         {tab === 'sparen' && <SaveTab backend={backend} household={household} savings={savings} offers={offers} allStores={allStores} goTour={() => setTab('tour')} toast={toast} />}
         {tab === 'tour' && <TourTab backend={backend} household={household} items={items} savings={savings} goSave={() => setTab('sparen')} />}
         {tab === 'mehr' && <MoreTab backend={backend} user={user} household={household} prices={prices} toast={toast} />}
       </main>
       <nav class="tabbar" aria-label="Bereiche">
         <TabBtn id="liste" cur={tab} set={setTab} label="Liste" badge={openCount}><IconList /></TabBtn>
+        {featFav && <TabBtn id="favoriten" cur={tab} set={setTab} label="Favoriten"><IconStar /></TabBtn>}
         <TabBtn id="sparen" cur={tab} set={setTab} label="Sparen"><IconPiggy /></TabBtn>
         <TabBtn id="tour" cur={tab} set={setTab} label="Tour"><IconRoute /></TabBtn>
         <TabBtn id="mehr" cur={tab} set={setTab} label="Mehr"><IconMore /></TabBtn>

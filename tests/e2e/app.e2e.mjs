@@ -37,6 +37,11 @@ async function step(name, fn) {
 async function newPhone(device, ctxOpts = {}) {
   const ctx = await browser.newContext({ ...devices[device], locale: 'de-DE', ...ctxOpts });
   ctx.setDefaultTimeout(10000);
+  await ctx.route('**/world.openfoodfacts.org/**', (route) => {
+    if (route.request().url().includes('/4000000000013.json')) {
+      route.fulfill({ contentType: 'application/json', body: JSON.stringify({ status: 1, product: { product_name: 'Frische Vollmilch 3,5%', brands: 'Weihenstephan', quantity: '1 l', stores: 'Edeka, Rewe' } }) });
+    } else route.fulfill({ status: 404, contentType: 'application/json', body: '{"status":0}' });
+  });
   await ctx.route('**/data/offers/*.json', (route) => {
     const f = path.join(fixtures, path.basename(new URL(route.request().url()).pathname));
     if (fs.existsSync(f)) route.fulfill({ path: f, contentType: 'application/json' }); else route.fulfill({ status: 404, body: '' });
@@ -245,6 +250,84 @@ await step('Neuen Ort hinzufügen (Angebote folgen)', async () => {
   await page.getByText('Angebote für Würzburg werden vorbereitet').waitFor();
   await page.getByRole('button', { name: /^Mehr/ }).click();
   await page.getByRole('button', { name: 'Würzburg entfernen' }).click();
+});
+
+const openPicker = async (p, n) => {
+  if (VARIANT === 'v3') { await p.getByRole('button', { name: `${n} bearbeiten` }).click(); await p.getByRole('button', { name: /Produkt & Geschäft wählen/ }).click(); }
+  else await p.getByRole('button', { name: `Produkt für ${n} wählen` }).click();
+  return p.getByRole('dialog', { name: `Produkt für ${n} wählen` });
+};
+const noteOf = (p, n) => row(p, n).locator(VARIANT === 'v3' ? '.tile-note' : '.item-note');
+
+await step('Produkt wählen: genaues Angebot und Geschäft festlegen', async () => {
+  await page.getByRole('button', { name: /^Liste/ }).click();
+  await page.getByLabel('Artikel hinzufügen').fill('Kaffee');
+  await page.keyboard.press('Enter');
+  await itemName(page, 'Kaffee').waitFor();
+  const dlg = await openPicker(page, 'Kaffee');
+  await dlg.getByRole('button', { name: /Dallmayr Prodomo Kaffee/ }).waitFor();
+  await dlg.getByRole('button', { name: /Jacobs Krönung/ }).waitFor();
+  await page.waitForTimeout(400);
+  await shot(page, '08-produkt-waehlen');
+  await dlg.getByRole('button', { name: /Dallmayr Prodomo Kaffee/ }).click();
+  await dlg.waitFor({ state: 'detached' });
+  await noteOf(page, 'Kaffee').filter({ hasText: 'Dallmayr' }).waitFor();
+  await row(page, 'Kaffee').filter({ hasText: '5,49' }).waitFor();
+});
+
+await step('App merkt sich die Wahl beim nächsten Mal', async () => {
+  await removeItem(page, 'Kaffee');
+  await itemName(page, 'Kaffee').waitFor({ state: 'detached' });
+  await page.getByLabel('Artikel hinzufügen').fill('Kaffee');
+  await page.keyboard.press('Enter');
+  await noteOf(page, 'Kaffee').filter({ hasText: 'Dallmayr' }).waitFor();
+  const dlg = await openPicker(page, 'Kaffee');
+  await dlg.getByLabel('Sorte oder Marke').fill('gemahlen');
+  await dlg.getByRole('button', { name: 'Automatisch' }).click();
+  await noteOf(page, 'Kaffee').filter({ hasText: 'gemahlen' }).waitFor();
+  assert.ok(!(await noteOf(page, 'Kaffee').innerText()).includes('Dallmayr'));
+});
+
+await step('Favorit per Strichcode-Foto: Produkt erkannt, Angebot und Läden', async () => {
+  await page.getByRole('button', { name: /^Favoriten/ }).click();
+  await page.getByText('Noch keine Favoriten.').waitFor();
+  await page.getByTestId('fav-photo').setInputFiles(path.join(fixtures, 'strichcode.jpg'));
+  const draft = page.getByRole('dialog', { name: 'Neuer Favorit' });
+  await draft.getByText('Erkannt').waitFor({ timeout: 20000 });
+  assert.equal(await draft.getByLabel('Name des Produkts').inputValue(), 'Frische Vollmilch 3,5%');
+  await draft.getByRole('button', { name: 'Als Favorit speichern' }).click();
+  const fav = page.getByTestId('favorite').filter({ hasText: 'Frische Vollmilch' });
+  await fav.getByText('Im Angebot: Edeka Hofheim i. UFr. · 0,99 €').waitFor();
+  await fav.getByText('Gibt es meist bei: Edeka, Rewe').waitFor();
+  await shot(page, '10-favoriten');
+  await fav.getByRole('button', { name: 'Auf die Liste' }).click();
+  await fav.getByRole('button', { name: 'Steht auf der Liste' }).waitFor();
+  await page.getByRole('button', { name: /^Liste/ }).click();
+  await itemName(page, 'Vollmilch').waitFor();
+  await noteOf(page, 'Vollmilch').filter({ hasText: 'Weihenstephan' }).waitFor();
+});
+
+await step('Foto ohne Strichcode: Name eintippen, eigenes Foto bleibt', async () => {
+  await page.getByRole('button', { name: /^Favoriten/ }).click();
+  await page.getByTestId('fav-photo').setInputFiles(path.join(fixtures, 'ohne-code.jpg'));
+  const draft = page.getByRole('dialog', { name: 'Neuer Favorit' });
+  await draft.getByText('Kein Strichcode zu sehen').waitFor({ timeout: 20000 });
+  await draft.getByLabel('Name des Produkts').fill('Gouda vom Markt');
+  await draft.getByRole('button', { name: 'Als Favorit speichern' }).click();
+  const fav = page.getByTestId('favorite').filter({ hasText: 'Gouda vom Markt' });
+  await fav.locator('img.fav-img').waitFor();
+  await fav.getByText('Gerade in keinem Prospekt').waitFor();
+  await page.getByLabel('Favorit eintippen').fill('Butter');
+  await page.getByRole('button', { name: 'Favorit speichern' }).click();
+  await page.getByTestId('favorite').filter({ hasText: 'Butter' }).getByTestId('fav-offer').waitFor();
+});
+
+await step('Bausteine: Favoriten aus- und wieder einschalten', async () => {
+  await page.getByRole('button', { name: /^Mehr/ }).click();
+  await page.getByRole('checkbox', { name: 'Favoriten mit Strichcode-Foto' }).uncheck();
+  await page.getByRole('button', { name: /^Favoriten/ }).waitFor({ state: 'detached' });
+  await page.getByRole('checkbox', { name: 'Favoriten mit Strichcode-Foto' }).check();
+  await page.getByRole('button', { name: /^Favoriten/ }).waitFor();
 });
 
 let code = '';

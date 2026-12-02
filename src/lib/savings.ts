@@ -29,7 +29,11 @@ export interface Item {
   qty: number;
   unit: Unit;
   done: boolean;
+  /** Fest gewähltes Produkt in einem bestimmten Geschäft (optional) */
+  pick?: ItemPick | null;
 }
+
+export interface ItemPick { offerId: string; title: string; store: string; price: number }
 
 /** Vom Haushalt eingetragene Normalpreise: Schlüssel = normalisierter Artikelname. */
 export interface KnownPrice { name: string; price: number; unit: Unit }
@@ -71,7 +75,11 @@ export function offerMatchesItem(offer: Offer, itemName: string): boolean {
   const others = words.slice(0, -1).map(stem);
   const raw = normalize(`${offer.title}`).split(' ');
   const tokens = [...new Set([...raw, ...raw.map((t) => stem(t))])];
-  const headHit = tokens.some((t) => heads.some((h) => t.endsWith(h)));
+  // Der Markenname zählt nicht als Produkt: "Hof-Milch Raclette-Scheiben" ist keine Milch
+  const brandWords = new Set(normalize(offer.brand ?? '').split(' ').filter(Boolean));
+  const productRaw = raw.filter((t) => !brandWords.has(t));
+  const productTokens = [...new Set([...productRaw, ...productRaw.map((t) => stem(t))])];
+  const headHit = productTokens.some((t) => heads.some((h) => t.endsWith(h)));
   if (!headHit) return false;
   // Zusätzliche Wörter (z. B. "Bio" in "Bio Eier") sollen auch vorkommen
   return others.every((o) => tokens.some((t) => t.includes(o)));
@@ -141,10 +149,13 @@ export interface ItemAnalysis {
 }
 
 export function analyzeItem(item: Item, offers: StoreOffer[], known: Map<string, KnownPrice>): ItemAnalysis {
-  const matches = offers
+  const all = offers
     .filter((o) => offerMatchesItem(o, item.name))
     .map((o) => ({ o, cost: costForOffer(item, o) }))
     .sort((a, b) => a.cost - b.cost);
+  // Fest gewähltes Produkt: nur dieses Angebot zählt (solange es gilt)
+  const picked = item.pick ? all.filter(({ o }) => o.id === item.pick!.offerId && o.store === item.pick!.store) : [];
+  const matches = picked.length ? picked : all;
 
   const bestByStore = new Map<string, { cost: number; offer: StoreOffer }>();
   for (const { o, cost } of matches) {
@@ -158,12 +169,12 @@ export function analyzeItem(item: Item, offers: StoreOffer[], known: Map<string,
     baseline = round2(kp.price * convertQty(item.qty, item.unit, kp.unit));
     baselineSource = 'eigener Preis';
   } else {
-    const regular = matches.map(({ o }) => regularCostForOffer(item, o)).filter((x): x is number => x !== null);
+    const regular = all.map(({ o }) => regularCostForOffer(item, o)).filter((x): x is number => x !== null);
     if (regular.length) {
       baseline = median(regular);
       baselineSource = 'statt-Preis';
     } else if (matches.length) {
-      baseline = round2(Math.max(...matches.map((m) => m.cost)));
+      baseline = round2(Math.max(...all.map((m) => m.cost)));
       baselineSource = 'Angebotsdurchschnitt';
     }
   }

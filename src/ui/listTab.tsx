@@ -2,7 +2,11 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { Backend, Household, ItemDoc, User } from '../lib/backend';
 import { categorize, emojiFor, categoryOrder, CATEGORIES, STARTER, SUGGEST_WORDS } from '../lib/categories';
 import { UNITS, formatQty, parseShoppingText, qtyStep, type ParsedItem, type Unit } from '../lib/parser';
-import type { SavingsResult } from '../lib/savings';
+import type { SavingsResult, StoreOffer } from '../lib/savings';
+import { historyKey } from '../lib/backend';
+import { ProductSheet } from './productPick';
+import { useFeature } from './bausteine';
+import { normalize } from '../lib/savings';
 import { euro, evaluatePlan, round2 } from '../lib/savings';
 import { listen, speechSupported, type Listening } from '../lib/speech';
 import { IconCheck, IconMic, IconMinus, IconPlus, IconSend, IconTag, IconTrash, IconClose } from './icons';
@@ -20,16 +24,20 @@ interface Props {
   variant: Variant;
   online: boolean;
   goSave: () => void;
+  offers: StoreOffer[];
 }
 
 const vibrate = (ms = 12) => { try { navigator.vibrate?.(ms); } catch { /* nicht unterstützt */ } };
 
-export function ListTab({ backend, user, household, items, savings, toast, variant, online, goSave }: Props) {
+export function ListTab({ backend, user, household, items, savings, toast, variant, online, goSave, offers }: Props) {
   const [text, setText] = useState('');
   const [listening, setListening] = useState(false);
   const [live, setLive] = useState('');
   const [showDone, setShowDone] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
+  const [pickId, setPickId] = useState<string | null>(null);
+  const featPick = useFeature('produktwahl');
+  const featQuick = useFeature('schnell');
   const recRef = useRef<Listening | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const open = items.filter((i) => !i.done);
@@ -64,7 +72,20 @@ export function ListTab({ backend, user, household, items, savings, toast, varia
         else fresh.push(p);
       }
     }
-    if (fresh.length) await backend.addItems(household.id, user.uid, fresh);
+    // Gelernt: was ihr bei diesem Artikel zuletzt genau gewählt habt, wieder übernehmen
+    const withPrefs = fresh.map((p) => {
+      const pref = household.history?.[historyKey(p.name)]?.pref;
+      if (!pref) return p;
+      const out: ParsedItem & { note?: string; pick?: { offerId: string; title: string; store: string; price: number } } = { ...p };
+      if (pref.note) out.note = pref.note;
+      if (pref.title) {
+        const same = offers.filter((o) => normalize(o.title) === normalize(pref.title!));
+        const o = same.find((x) => x.store === pref.store) ?? same.find((x) => x.chain === pref.chain);
+        if (o) out.pick = { offerId: o.id, title: o.title, store: o.store, price: o.price };
+      }
+      return out;
+    });
+    if (fresh.length) await backend.addItems(household.id, user.uid, withPrefs);
     backend.recordHistory(household.id, parsed);
     toast(parsed.length === 1 && already ? `${parsed[0].name} steht schon auf der Liste` : parsed.length === 1 ? `${parsed[0].name} hinzugefügt` : `${parsed.length} Artikel hinzugefügt`);
   };
@@ -133,6 +154,7 @@ export function ListTab({ backend, user, household, items, savings, toast, varia
 
   const plan = savings && (household.selectedStores.length ? evaluatePlan(household.selectedStores, savings.analyses) : savings.plans[0]);
   const edit = items.find((i) => i.id === editId) ?? null;
+  const picking = items.find((i) => i.id === pickId) ?? null;
 
   return (
     <div class={`tab list-${variant}`}>
@@ -156,7 +178,7 @@ export function ListTab({ backend, user, household, items, savings, toast, varia
 
       <AddBar inputRef={inputRef} text={text} setText={setText} onSubmit={submit} household={household} openNames={open.map((i) => i.name.toLowerCase())} />
 
-      <QuickChips household={household} openNames={new Set(open.map((i) => i.name.toLowerCase()))} onAdd={(p) => add([p])} />
+      {featQuick && <QuickChips household={household} openNames={new Set(open.map((i) => i.name.toLowerCase()))} onAdd={(p) => add([p])} />}
 
       {open.length === 0 && (
         <div class="empty">
@@ -173,7 +195,7 @@ export function ListTab({ backend, user, household, items, savings, toast, varia
             <h2 class="group-h"><span aria-hidden="true">{c.emoji}</span> {c.name}</h2>
             {variant === 'v2' ? (
               <ul class="items">
-                {list.map((it) => <ItemRow key={it.id} it={it} backend={backend} hid={household.id} best={bestFor(it)} onToggle={toggle} onRemove={remove} who={multi ? household.memberNames[it.addedBy] : undefined} />)}
+                {list.map((it) => <ItemRow key={it.id} it={it} backend={backend} hid={household.id} best={bestFor(it)} onPick={featPick ? () => setPickId(it.id) : undefined} onToggle={toggle} onRemove={remove} who={multi ? household.memberNames[it.addedBy] : undefined} />)}
               </ul>
             ) : (
               <ul class="tiles">
@@ -219,7 +241,8 @@ export function ListTab({ backend, user, household, items, savings, toast, varia
         </div>
       )}
 
-      {edit && <EditSheet it={edit} backend={backend} hid={household.id} onClose={() => setEditId(null)} onRemove={(it) => { setEditId(null); remove(it); }} />}
+      {edit && <EditSheet it={edit} backend={backend} hid={household.id} best={bestFor(edit)} canPick={featPick} onPick={() => { setEditId(null); setPickId(edit.id); }} onClose={() => setEditId(null)} onRemove={(it) => { setEditId(null); remove(it); }} />}
+      {picking && <ProductSheet it={picking} offers={offers} backend={backend} hid={household.id} pref={household.history?.[historyKey(picking.name)]?.pref} onClose={() => setPickId(null)} />}
 
       <button class={`mic-fab ${listening ? 'active' : ''}`} onClick={mic} aria-label={listening ? 'Aufnahme beenden' : 'Per Sprache hinzufügen'}>
         <IconMic size={30} />
@@ -302,8 +325,8 @@ function OfferBadge({ best }: { best: Best }) {
   );
 }
 
-function ItemRow({ it, backend, hid, best, onToggle, onRemove, who }: {
-  it: ItemDoc; backend: Backend; hid: string; best: Best; onToggle: (i: ItemDoc) => void; onRemove: (i: ItemDoc) => void; who?: string;
+function ItemRow({ it, backend, hid, best, onToggle, onRemove, who, onPick }: {
+  it: ItemDoc; backend: Backend; hid: string; best: Best; onToggle: (i: ItemDoc) => void; onRemove: (i: ItemDoc) => void; who?: string; onPick?: () => void;
 }) {
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(it.name);
@@ -325,6 +348,7 @@ function ItemRow({ it, backend, hid, best, onToggle, onRemove, who }: {
         ) : (
           <button class="item-name" onClick={() => !it.done && setEditing(true)}>{it.name}</button>
         )}
+        {(it.note || it.pick) && <span class="item-note">{it.pick ? `📌 ${it.pick.title}` : ''}{it.pick && it.note ? ' · ' : ''}{it.note}</span>}
         {!it.done && (
           <div class="item-sub">
             <div class="qty" aria-label="Menge">
@@ -335,7 +359,11 @@ function ItemRow({ it, backend, hid, best, onToggle, onRemove, who }: {
               </select>
               <button class="qbtn" aria-label="mehr" onClick={() => setQty(it.qty + step)}><IconPlus size={16} /></button>
             </div>
-            <OfferBadge best={best} />
+            {onPick ? (
+              <button class={`badge pick-btn ${best ? (best[1].offer.coupon ? 'coupon' : '') : 'choose'}`} onClick={onPick} aria-label={`Produkt für ${it.name} wählen`}>
+                {best ? <><IconTag size={13} /> {best[0]} · {euro(best[1].cost)}{best[1].offer.coupon ? ` · ${best[1].offer.couponHint ?? 'mit App/Coupon'}` : ''} ›</> : 'Sorte wählen ›'}
+              </button>
+            ) : <OfferBadge best={best} />}
             {who && <span class="who" title={`hinzugefügt von ${who}`} aria-label={`von ${who}`}>{who.slice(0, 1).toUpperCase()}</span>}
           </div>
         )}
@@ -353,6 +381,7 @@ function Tile({ it, best, onToggle, onEdit }: { it: ItemDoc; best: Best; onToggl
         <span class="tile-emoji" aria-hidden="true">{emojiFor(it.name)}</span>
         <span class="item-name">{it.name}</span>
         <span class="tile-qty" data-testid="qty" aria-hidden={!showQty}>{showQty ? formatQty(it.qty, it.unit) : ''}</span>
+        {(it.note || it.pick) && !it.done && <span class="tile-note">{it.pick ? `📌 ${it.pick.title}` : it.note}</span>}
         {best && !it.done && <span class={`tile-price ${best[1].offer.coupon ? 'coupon' : ''}`}>{euro(best[1].cost)}</span>}
       </button>
       {!it.done && <button class="tile-edit" onClick={onEdit} aria-label={`${it.name} bearbeiten`}>⋯</button>}
@@ -360,7 +389,7 @@ function Tile({ it, best, onToggle, onEdit }: { it: ItemDoc; best: Best; onToggl
   );
 }
 
-function EditSheet({ it, backend, hid, onClose, onRemove }: { it: ItemDoc; backend: Backend; hid: string; onClose: () => void; onRemove: (i: ItemDoc) => void }) {
+function EditSheet({ it, backend, hid, onClose, onRemove, onPick, best, canPick }: { it: ItemDoc; backend: Backend; hid: string; onClose: () => void; onRemove: (i: ItemDoc) => void; onPick: () => void; best: Best; canPick: boolean }) {
   const [name, setName] = useState(it.name);
   const step = qtyStep(it.unit);
   const setQty = (q: number) => backend.updateItem(hid, it.id, { qty: Math.max(step, round2(q)) });
@@ -386,6 +415,9 @@ function EditSheet({ it, backend, hid, onClose, onRemove }: { it: ItemDoc; backe
           </select>
           <button class="qbtn" aria-label="mehr" onClick={() => setQty(it.qty + step)}><IconPlus /></button>
         </div>
+        {canPick && <button class="btn pickrow" onClick={() => { if (name.trim() && name.trim() !== it.name) backend.updateItem(hid, it.id, { name: name.trim() }); onPick(); }}>
+          <span class="pick-main"><strong>Produkt & Geschäft wählen</strong><span class="muted small">{it.pick ? `📌 ${it.pick.title} · ${it.pick.store}` : it.note ? it.note : best ? `günstigstes: ${best[0]} · ${euro(best[1].cost)}` : 'optional: Sorte oder Marke'}</span></span> ›
+        </button>}
         <div class="row">
           <button class="btn danger-outline" onClick={() => onRemove(it)}><IconTrash size={18} /> Löschen</button>
           <button class="btn primary grow" onClick={close}>Fertig</button>

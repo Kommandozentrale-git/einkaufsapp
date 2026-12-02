@@ -1,6 +1,6 @@
 // Lokaler Speicher als Backend: für Vorschau ohne Firebase und für automatische Tests.
 // Synchronisiert zwischen Tabs desselben Browsers über das storage-Event.
-import type { Backend, Household, ItemDoc, User, Unsub } from './backend';
+import type { Backend, FavoriteDoc, Household, ItemDoc, User, Unsub } from './backend';
 import { DEFAULT_PLACES, FriendlyError, historyKey, randomCode, saveName, savedName } from './backend';
 import type { KnownPrice } from './savings';
 
@@ -9,6 +9,7 @@ interface DB {
   households: Record<string, Omit<Household, 'id'>>;
   items: Record<string, Record<string, Omit<ItemDoc, 'id'>>>;
   prices: Record<string, Record<string, KnownPrice>>;
+  favorites: Record<string, Record<string, Omit<FavoriteDoc, 'id'>>>;
   invites: Record<string, { hid: string }>;
   offerRequests: Record<string, string[]>;
 }
@@ -17,7 +18,7 @@ const KEY = 'einkaufsapp-local-db';
 const SESSION_KEY = 'einkaufsapp-local-session';
 
 function empty(): DB {
-  return { userHousehold: {}, households: {}, items: {}, prices: {}, invites: {}, offerRequests: {} };
+  return { userHousehold: {}, households: {}, items: {}, prices: {}, favorites: {}, invites: {}, offerRequests: {} };
 }
 
 export class LocalBackend implements Backend {
@@ -193,6 +194,47 @@ export class LocalBackend implements Backend {
       const prev = h.history[k];
       h.history[k] = { name: it.name, unit: it.unit, qty: it.qty, n: (prev?.n ?? 0) + 1, t: Date.now() };
     }
+    this.save(db);
+  }
+  async rememberChoice(hid: string, name: string, pref: import('./backend').Preference | null) {
+    const db = this.load();
+    const h = db.households[hid];
+    if (!h) return;
+    h.history ??= {};
+    const k = historyKey(name);
+    const cur = h.history[k] ?? { name, unit: 'Stk', qty: 1, n: 0, t: Date.now() };
+    if (pref) cur.pref = JSON.parse(JSON.stringify(pref)); else delete cur.pref;
+    h.history[k] = cur;
+    this.save(db);
+  }
+  watchFavorites(hid: string, cb: (f: FavoriteDoc[]) => void): Unsub {
+    let last = '';
+    return this.sub(() => {
+      const f = this.load().favorites[hid] ?? {};
+      const s = JSON.stringify(f);
+      if (s === last) return;
+      last = s;
+      cb(Object.entries(f).map(([id, v]) => ({ id, ...v })).sort((a, b) => b.createdAt - a.createdAt));
+    });
+  }
+  async addFavorite(hid: string, f: Omit<FavoriteDoc, 'id'>) {
+    const db = this.load();
+    const id = 'f' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    db.favorites[hid] ??= {};
+    db.favorites[hid][id] = JSON.parse(JSON.stringify(f));
+    this.save(db);
+    return id;
+  }
+  async updateFavorite(hid: string, id: string, patch: Partial<Omit<FavoriteDoc, 'id'>>) {
+    const db = this.load();
+    const cur = db.favorites[hid]?.[id];
+    if (!cur) return;
+    db.favorites[hid][id] = JSON.parse(JSON.stringify({ ...cur, ...patch }));
+    this.save(db);
+  }
+  async deleteFavorite(hid: string, id: string) {
+    const db = this.load();
+    delete db.favorites[hid]?.[id];
     this.save(db);
   }
   watchPrices(hid: string, cb: (p: KnownPrice[]) => void): Unsub {
