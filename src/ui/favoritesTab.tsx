@@ -2,9 +2,10 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { Backend, FavoriteDoc, Household, ItemDoc, User } from '../lib/backend';
 import { emojiFor } from '../lib/categories';
-import { generalTerm, lookupProduct, offersForFavorite, readBarcode, thumbnail, type ProductInfo } from '../lib/products';
+import { brandCore, generalTerm, lookupProduct, offersForFavorite, readBarcode, thumbnail, type ProductInfo } from '../lib/products';
 import type { StoreOffer } from '../lib/savings';
 import { euro, normalize } from '../lib/savings';
+import { dayLabel } from '../lib/upcoming';
 import { IconCamera, IconCheck, IconPlus, IconTrash, IconClose } from './icons';
 import { useFeature } from './bausteine';
 import { aiRecognizeProduct } from '../lib/ai';
@@ -13,8 +14,8 @@ type Toast = (msg: string, undo?: () => void) => void;
 
 interface Draft { info: ProductInfo | null; code?: string; photo?: string; msg: string }
 
-export function FavoritesTab({ backend, user, household, items, offers, toast }: {
-  backend: Backend; user: User; household: Household; items: ItemDoc[]; offers: StoreOffer[]; toast: Toast;
+export function FavoritesTab({ backend, user, household, items, offers, upcoming = [], toast }: {
+  backend: Backend; user: User; household: Household; items: ItemDoc[]; offers: StoreOffer[]; upcoming?: StoreOffer[]; toast: Toast;
 }) {
   const [favs, setFavs] = useState<FavoriteDoc[]>([]);
   const [busy, setBusy] = useState('');
@@ -82,7 +83,7 @@ export function FavoritesTab({ backend, user, household, items, offers, toast }:
     const term = generalTerm(f.name, f.brand);
     const open = items.find((i) => !i.done && normalize(i.name) === normalize(term));
     if (open) { toast(`${term} steht schon auf der Liste`); return; }
-    const note = [f.brand, f.name.toLowerCase().includes(term.toLowerCase()) && f.name !== term ? f.name : ''].filter(Boolean).join(' · ') || undefined;
+    const note = [f.onlyBrand === false ? '' : f.brand, f.name.toLowerCase().includes(term.toLowerCase()) && f.name !== term ? f.name : ''].filter(Boolean).join(' · ') || undefined;
     backend.addItems(household.id, user.uid, [{
       name: term, qty: 1, unit: 'Stk', note,
       pick: best ? { offerId: best.id, title: best.title, store: best.store, price: best.price } : null,
@@ -143,13 +144,18 @@ export function FavoritesTab({ backend, user, household, items, offers, toast }:
         </div>
       ) : (
         <ul class="favlist">
-          {favs.map((f) => {
-            const found = offersForFavorite(f, offers);
+          {favs.map((f) => ({ f, found: offersForFavorite(f, offers), soon: offersForFavorite(f, upcoming) }))
+            // Zuerst, was jetzt im Angebot ist, dann was bald kommt, dann der Rest
+            .sort((a, b) => (Number(!!b.found[0]) - Number(!!a.found[0])) || (Number(!!b.soon[0]) - Number(!!a.soon[0])))
+            .map(({ f, found, soon }) => {
             const best = found[0] ?? null;
             const term = generalTerm(f.name, f.brand);
+            // Markenname zum Anzeigen: "Coca-Cola" statt "Coca-Cola Company"
+            const brandShown = f.brand ? f.brand.split(',')[0].replace(/\b(Company|GmbH|AG|Co\.?|KG|Deutschland|Germany|International)\b/gi, '').replace(/[\s&]+$/, '').trim() : '';
+            const setOnly = (v: boolean) => backend.updateFavorite(household.id, f.id, { onlyBrand: v });
             const onListNow = onListNames.has(normalize(term));
             return (
-              <li class="card fav" key={f.id} data-testid="favorite">
+              <li class={`card fav ${best ? 'has-deal' : soon[0] ? 'has-soon' : ''}`} key={f.id} data-testid="favorite">
                 <div class="fav-row">
                   <FavImage src={f.image} name={f.name} />
                   <div class="fav-main">
@@ -158,24 +164,48 @@ export function FavoritesTab({ backend, user, household, items, offers, toast }:
                   </div>
                   <button class="iconbtn ghost" aria-label={`${f.name} entfernen`} onClick={() => remove(f)}><IconTrash size={18} /></button>
                 </div>
+                {brandShown && brandCore(f.brand) && (
+                  f.onlyBrand === undefined ? (
+                    <div class="brand-ask" data-testid="brand-ask">
+                      <span class="small"><strong>Nur {brandShown}?</strong> Oder auch {term} anderer Marken?</span>
+                      <div class="chips">
+                        <button class="chip" onClick={() => setOnly(true)}>Nur {brandShown}</button>
+                        <button class="chip" onClick={() => setOnly(false)}>Auch andere Marken</button>
+                      </div>
+                    </div>
+                  ) : (
+                    <button class="link small brand-mode" onClick={() => setOnly(!f.onlyBrand)} aria-label={f.onlyBrand ? `Nur ${brandShown}, ändern` : 'Auch andere Marken, ändern'}>
+                      {f.onlyBrand ? `Nur ${brandShown}` : `${term}: alle Marken`} · ändern
+                    </button>
+                  )
+                )}
                 {best ? (
                   <div class="fav-offers" data-testid="fav-offer">
-                    <span class={`badge ${best.offer.coupon ? 'coupon' : ''}`}>
+                    <span class={`badge ${best.offer.coupon ? 'coupon' : ''}`} title="Mit „Auf die Liste“ wird genau dieses Angebot übernommen">
                       {best.exact ? 'Im Angebot' : 'Ähnlich im Angebot'}: {best.offer.store} · {euro(best.offer.price)}{best.offer.coupon ? ` · ${best.offer.couponHint ?? 'mit App/Karte'}` : ''}
                     </span>
                     {found.length > 1 && (
                       <details>
-                        <summary class="small">{found.length - 1} weitere {found.length === 2 ? 'Angebot' : 'Angebote'}</summary>
+                        <summary class="small">{found.length - 1} weitere {found.length === 2 ? 'Angebot' : 'Angebote'} zum Auswählen</summary>
                         <ul class="fav-more">
-                          {found.slice(1, 8).map(({ offer: o }) => <li key={o.store + o.id} class="small">{o.store}: {o.title} · <strong>{euro(o.price)}</strong></li>)}
+                          {found.slice(1, 8).map(({ offer: o }) => (
+                            <li key={o.store + o.id}>
+                              <button class="fav-pick small" onClick={() => onList(f, o)} disabled={onListNow} aria-label={`${o.title} bei ${o.store} auf die Liste`}>
+                                <span>{o.store}: {o.title}{o.packSize ? ` (${o.packSize})` : ''}</span><strong>{euro(o.price)}</strong>
+                              </button>
+                            </li>
+                          ))}
                         </ul>
                       </details>
                     )}
                   </div>
-                ) : (
+                ) : !soon[0] ? (
                   <p class="small muted">Gerade in keinem Prospekt an euren Orten.</p>
+                ) : null}
+                {soon[0] && (
+                  <p class="soon-badge small" data-testid="fav-soon">⏳ Bald im Angebot: ab {dayLabel(soon[0].offer.from ?? '')} bei {soon[0].offer.store} · <strong>{euro(soon[0].offer.price)}</strong></p>
                 )}
-                {f.stores?.length ? <p class="small muted">Gibt es meist bei: {f.stores.join(', ')}</p> : null}
+                {f.stores?.length ? <p class="small muted">Laut Produktdatenbank deutschlandweit z. B. bei: {f.stores.join(', ')}</p> : null}
                 <button class={`btn ${onListNow ? 'ghost' : 'soft'}`} onClick={() => onList(f, best && best.exact ? best.offer : null)} disabled={onListNow}>
                   {onListNow ? <><IconCheck size={16} /> Steht auf der Liste</> : <><IconPlus size={16} /> Auf die Liste</>}
                 </button>

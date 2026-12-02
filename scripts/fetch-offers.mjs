@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = path.join(ROOT, 'public', 'data', 'offers');
-const DEFAULT_ZIPS = ['97461', '97437'];
+export const DEFAULT_ZIPS = ['97461', '97437'];
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36';
 const MAX_TERMS = Number(process.env.MAX_TERMS ?? 260);
 const ONLY_NEW = process.env.ONLY_NEW === '1'; // nur Orte ohne Datei oder mit neuen Begriffen
@@ -53,7 +53,8 @@ export function mapOffer(r, term) {
   const advertiser = r.advertisers?.[0]?.name ?? r.retailer?.name;
   const price = Number(r.price);
   if (!advertiser || !Number.isFinite(price) || price <= 0) return null;
-  const brand = r.brand?.name ?? r.product?.brand?.name ?? '';
+  const brandRaw = r.brand?.name ?? r.product?.brand?.name ?? '';
+  const brand = /thisisnobrand/i.test(brandRaw) ? '' : brandRaw; // Platzhalter der Quelle für „keine Marke“
   const product = r.product?.name ?? '';
   const title = [brand, product].filter(Boolean).join(' ').trim() || (r.description ?? '').split('\n')[0].slice(0, 80);
   const unitName = String(r.unit?.shortName ?? r.unit?.name ?? '').toLowerCase();
@@ -62,7 +63,11 @@ export function mapOffer(r, term) {
   const vd = r.validityDates?.[0] ?? {};
   const text = `${r.description ?? ''} ${r.requiresLoyalityMembership ? 'kundenkarte' : ''} ${r.requiresLoyaltyMembership ? 'kundenkarte' : ''}`;
   const couponMatch = text.match(COUPON_RE);
-  const quantity = r.quantity && unitName ? `${r.quantity} ${unitName}` : undefined;
+  // Die Quelle nennt bei "quantity" meist die Bezugsgröße (1 kg), nicht die Packung: aus Preis/Grundpreis ausrechnen
+  const amount = refUnit && refPrice > 0 ? price / refPrice : 0;
+  const quantity = amount > 0 && amount <= 50
+    ? (amount < 1 ? `${Math.round(amount * 1000 / (amount >= 0.1 ? 5 : 1)) * (amount >= 0.1 ? 5 : 1)} ${refUnit === 'kg' ? 'g' : 'ml'}` : `${String(Math.round(amount * 100) / 100).replace('.', ',')} ${refUnit}`)
+    : (r.quantity > 1 && unitName ? `${r.quantity} ${unitName}` : undefined);
   return {
     id: String(r.id),
     title,
@@ -113,7 +118,7 @@ async function search(keys, zip, term) {
   return [];
 }
 
-async function readRequests() {
+export async function readRequests() {
   let projectId = null;
   try {
     const cfg = JSON.parse(await fs.readFile(path.join(ROOT, 'src/lib/firebase-config.json'), 'utf8'));
@@ -186,6 +191,22 @@ async function main() {
   if (failures === zips.length) process.exit(1);
 }
 
+/** Schnellprüfung der Quelle: ein Suchbegriff je Ort, nichts wird gespeichert. */
+async function probe() {
+  const keys = await getKeys();
+  console.log('Schlüssel gefunden');
+  let total = 0;
+  for (const zip of DEFAULT_ZIPS) {
+    for (const term of ['milch', 'butter', 'kaffee']) {
+      const offers = (await search(keys, zip, term)).map((r) => mapOffer(r, term)).filter(Boolean);
+      total += offers.length;
+      console.log(`${zip} "${term}": ${offers.length} Angebote` + (offers[0] ? ` – z. B. ${offers[0].chain}: ${offers[0].title} ${offers[0].price} €${offers[0].packSize ? ` (${offers[0].packSize})` : ''}` : ''));
+      await sleep(300);
+    }
+  }
+  if (!total) { console.error('Keine Angebote gefunden'); process.exit(1); }
+}
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  main().catch((e) => { console.error(e); process.exit(1); });
+  (process.env.PROBE === '1' ? probe() : main()).catch((e) => { console.error(e); process.exit(1); });
 }

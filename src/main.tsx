@@ -53,15 +53,15 @@ function App() {
   const [offers, setOffers] = useState<OffersState | null>(null);
   const [tab, setTab] = useState<Tab>(() => (location.hash.slice(1) as Tab) || 'liste');
   const featFav = useFeature('favoriten');
-  const [toastMsg, setToastMsg] = useState('');
+  const [toastMsg, setToastMsg] = useState<{ msg: string; undo?: () => void } | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout>>();
   const joinCode = useMemo(readJoinCode, []);
   const welcomeSeen = useRef(false);
 
-  const toast = (m: string) => {
-    setToastMsg(m);
+  const toast = (msg: string, undo?: () => void) => {
+    setToastMsg({ msg, undo });
     clearTimeout(toastTimer.current);
-    toastTimer.current = setTimeout(() => setToastMsg(''), 2600);
+    toastTimer.current = setTimeout(() => setToastMsg(null), undo ? 5000 : 2600);
   };
 
   useEffect(() => { createBackend().then(setBackend); }, []);
@@ -134,10 +134,10 @@ function App() {
   return (
     <div class="app">
       <main>
-        {tab === 'liste' && <ListTab backend={backend} user={user} household={household} items={items} savings={savings} toast={toast} offers={offers?.offers ?? []} />}
-        {tab === 'favoriten' && featFav && <FavoritesTab backend={backend} user={user} household={household} items={items} offers={offers?.offers ?? []} toast={toast} />}
+        {tab === 'liste' && <ListTab backend={backend} user={user} household={household} items={items} savings={savings} toast={toast} offers={offers?.offers ?? []} upcoming={offers?.upcoming ?? []} />}
+        {tab === 'favoriten' && featFav && <FavoritesTab backend={backend} user={user} household={household} items={items} offers={offers?.offers ?? []} upcoming={offers?.upcoming ?? []} toast={toast} />}
         {tab === 'sparen' && <SaveTab backend={backend} household={household} savings={savings} offers={offers} allStores={allStores} goTour={() => setTab('tour')} toast={toast} />}
-        {tab === 'tour' && <TourTab backend={backend} household={household} items={items} savings={savings} goSave={() => setTab('sparen')} />}
+        {tab === 'tour' && <TourTab backend={backend} household={household} items={items} savings={savings} goSave={() => setTab('sparen')} toast={toast} />}
         {tab === 'mehr' && <MoreTab backend={backend} user={user} household={household} prices={prices} toast={toast} />}
       </main>
       <nav class="tabbar" aria-label="Bereiche">
@@ -147,7 +147,12 @@ function App() {
         <TabBtn id="tour" cur={tab} set={setTab} label="Tour"><IconRoute /></TabBtn>
         <TabBtn id="mehr" cur={tab} set={setTab} label="Mehr"><IconMore /></TabBtn>
       </nav>
-      {toastMsg && <div class="toast" role="status">{toastMsg}</div>}
+      {toastMsg && (
+        <div class="toast" role="status">
+          <span>{toastMsg.msg}</span>
+          {toastMsg.undo && <button class="toast-undo" onClick={() => { toastMsg.undo!(); setToastMsg(null); }}>Rückgängig</button>}
+        </div>
+      )}
     </div>
   );
 }
