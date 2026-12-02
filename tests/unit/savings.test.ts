@@ -66,7 +66,8 @@ describe('Sparvorschlag', () => {
   it('mit einem Geschäft', () => {
     const r = computeSavings(items, offers, known, 1);
     expect(r.plans.every((p) => p.stores.length === 1)).toBe(true);
-    expect(r.plans[0].stores).toEqual(['Kaufland Haßfurt']);
+    // Mehr von der Liste zählt vor einer einzelnen großen Ersparnis
+    expect(r.plans[0].stores).toEqual(['Edeka Hofheim']);
   });
   it('größtes Einsparpotenzial pro Artikel', () => {
     const r = computeSavings(items, offers, known, 2);
@@ -92,5 +93,18 @@ describe('Stückpackungen', () => {
   });
   it('2 Klopapier bei 8er-Packung sind 2 Packungen', () => {
     expect(costForOffer({ qty: 2, unit: 'Stk' }, { ...eier, title: 'Toilettenpapier 8 x 150 Blatt', price: 3 })).toBe(6);
+  });
+});
+
+describe('ganze Packungen', () => {
+  const base = { id: 'x', store: 'Lidl', chain: 'Lidl', title: 'Hackfleisch Gemischt XXL' } as const;
+  it('500 g aus einer 1,2-kg-Packung kosten die ganze Packung', () => {
+    expect(costForOffer({ qty: 500, unit: 'g' }, { ...base, price: 6.99, packSize: '1,2 kg', refPrice: 5.83, refUnit: 'kg' } as never)).toBe(6.99);
+  });
+  it('Theke (je 100 g) wird anteilig gerechnet', () => {
+    expect(costForOffer({ qty: 500, unit: 'g' }, { ...base, price: 0.99, packSize: '100 g', refPrice: 9.9, refUnit: 'kg' } as never)).toBe(4.95);
+  });
+  it('lose Äpfel je kg anteilig', () => {
+    expect(costForOffer({ qty: 1.5, unit: 'kg' }, { ...base, title: 'Äpfel', price: 1.99, packSize: '1 kg', refPrice: 1.99, refUnit: 'kg' } as never)).toBe(2.99);
   });
 });

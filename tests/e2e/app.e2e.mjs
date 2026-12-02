@@ -308,6 +308,7 @@ await step('Produkt wählen: genaues Angebot und Geschäft festlegen', async () 
   const det = page.getByRole('dialog', { name: /Angebot Dallmayr Prodomo Kaffee/ });
   await det.getByText('Edeka Hofheim i. UFr.').first().waitFor();
   await det.getByText('7,99 €').waitFor();
+  await page.waitForTimeout(400);
   await shot(page, '08b-angebot-genau');
   await det.getByRole('button', { name: 'Dieses Angebot nehmen' }).click();
   await dlg.waitFor({ state: 'detached' });

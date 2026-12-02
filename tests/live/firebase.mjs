@@ -96,7 +96,7 @@ await step('Aufräumen: Testartikel löschen, Testhaushalte verlassen', async ()
     await p.getByRole('button', { name: /^Mehr/ }).click();
     await p.getByRole('button', { name: 'Haushalt verlassen' }).click();
     await p.getByRole('button', { name: 'Verlassen', exact: true }).click();
-    await p.getByRole('button', { name: 'Haushalt anlegen' }).waitFor();
+    await p.getByRole('button', { name: /^(Haushalt anlegen|Beitreten)$/ }).waitFor();
   }
 });
 

@@ -181,9 +181,11 @@ export function ListTab({ backend, user, household, items, savings, toast, varia
     // Fest gewähltes Produkt: genau dieses zeigen
     if (it.pick) { const b = a.bestByStore.get(it.pick.store); if (b) return [it.pick.store, b] as const; }
     // Wenn Geschäfte gewählt sind, das Angebot dort zeigen
-    const chosen = household.selectedStores.filter((s) => a.bestByStore.has(s));
+    // Ohne eigene Wahl gelten die Geschäfte des Sparvorschlags (wie oben in der Summe und unter „Sparen“)
+    const shops = household.selectedStores.length ? household.selectedStores : (savings?.plans[0]?.stores ?? []);
+    const chosen = shops.filter((s) => a.bestByStore.has(s));
     // Gewählte Geschäfte ohne Angebot: keinen Preis aus einem anderen Laden zeigen (sonst widersprechen sich Liste und Tour)
-    if (household.selectedStores.length && !chosen.length) return null;
+    if (shops.length && !chosen.length) return null;
     const pool = chosen.length ? chosen.map((s) => [s, a.bestByStore.get(s)!] as const) : [...a.bestByStore.entries()];
     return pool.sort((x, y) => x[1].cost - y[1].cost)[0] ?? null;
   };

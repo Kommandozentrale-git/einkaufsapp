@@ -48,11 +48,11 @@ export function SaveTab({ backend, household, savings, offers, allStores, goTour
         <>
           {best ? (
             <section class="hero" data-testid="best-plan">
-              <p class="eyebrow">Größtes Sparpotenzial</p>
+              <p class="eyebrow">Bester Vorschlag</p>
               <h2>{best.stores.join(' + ')}</h2>
               <div class="hero-nums">
                 <div><span class="num">{euro(best.total)}</span><span class="lbl">ca. Einkauf{(() => { const n = [...best.assignment.values()].filter(Boolean).length; return n < openCount ? ` für ${n} von ${openCount} Artikeln` : ''; })()}</span></div>
-                <div><span class="num save">{euro(best.savings)}</span><span class="lbl">gespart</span></div>
+                {best.savings > 0 && <div><span class="num save">{euro(best.savings)}</span><span class="lbl">gespart</span></div>}
               </div>
               <button class="btn light big" onClick={() => choose(best.stores)}>Diese Geschäfte wählen</button>
             </section>
@@ -118,7 +118,7 @@ export function SaveTab({ backend, household, savings, offers, allStores, goTour
             {current && (
               <div class="card row between" data-testid="current-plan">
                 <div><strong>Eure Auswahl</strong><div class="muted small">{household.selectedStores.join(' + ')}</div></div>
-                <div class="right"><div>{euro(current.total)}</div><div class="save small">{euro(current.savings)} gespart</div></div>
+                <div class="right"><div>{euro(current.total)}</div>{current.savings > 0 && <div class="save small">{euro(current.savings)} gespart</div>}</div>
               </div>
             )}
             {household.selectedStores.length > 0 && <button class="btn primary big" onClick={goTour}>Zur Einkaufstour</button>}
@@ -134,7 +134,7 @@ export function SaveTab({ backend, household, savings, offers, allStores, goTour
 function PlanRow({ plan, onChoose }: { plan: Plan; onChoose: () => void }) {
   return (
     <li class="card row between">
-      <div><strong>{plan.stores.join(' + ')}</strong><div class="muted small">ca. {euro(plan.total)} für {[...plan.assignment.values()].filter(Boolean).length} Artikel · <span class="save">{euro(plan.savings)} gespart</span></div></div>
+      <div><strong>{plan.stores.join(' + ')}</strong><div class="muted small">ca. {euro(plan.total)} für {[...plan.assignment.values()].filter(Boolean).length} Artikel{plan.savings > 0 ? ' · ' : ''}{plan.savings > 0 && <span class="save">{euro(plan.savings)} gespart</span>}</div></div>
       <button class="btn small" onClick={onChoose}>Wählen</button>
     </li>
   );
