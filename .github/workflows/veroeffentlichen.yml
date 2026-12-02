@@ -61,3 +61,17 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@v4
+
+  live-test:
+    needs: deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Browser installieren
+        run: npm i --no-save playwright@1.49.1 && npx playwright install --with-deps chromium
+      - name: Veröffentlichte App auf iPhone und Android (simuliert) testen
+        run: sleep 30 && node tests/live/live.mjs
