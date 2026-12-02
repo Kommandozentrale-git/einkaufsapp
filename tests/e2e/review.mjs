@@ -32,6 +32,8 @@ for (const t of ['Milch, Weizen Toast, Eier, Butter', 'Coca-Cola, 500 g Hackflei
 }
 await page.waitForTimeout(2500);
 await shot('01-liste');
+await page.mouse.wheel(0, 500); await shot('01b-liste-bildschirm', false); await page.mouse.wheel(0, -2000);
+await page.getByRole('button', { name: /^Bananen abhaken$/ }).or(page.getByRole('checkbox', { name: /Bananen/ })).first().click().catch(() => {}); await shot('01c-abgehakt'); await page.waitForTimeout(2600); await shot('01d-spaeter');
 if (V === 'v3') {
   for (const t of await page.locator('.tile').all()) log.push((await t.innerText()).replace(/\s+/g, ' '));
 } else for (const t of await page.getByTestId('item').all()) log.push((await t.innerText()).replace(/\s+/g, ' '));

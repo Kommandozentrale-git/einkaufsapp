@@ -154,6 +154,9 @@ label input { color: var(--text); }
 }
 .mic-fab:active { transform: translateX(-50%) scale(.94); }
 .mic-fab.active { background: var(--danger); box-shadow: 0 10px 30px rgba(198, 40, 40, .45); }
+/* Kacheln: Knopf rechts unten und kleiner, damit er keine Kachelmitte (Name, Preis, Haken) verdeckt */
+[data-variant="v3"] .mic-fab { left: auto; right: 16px; transform: none; width: 60px; height: 60px; bottom: calc(var(--tabbar-h) + 12px + env(safe-area-inset-bottom)); }
+[data-variant="v3"] .mic-fab:active { transform: scale(.94); }
 .listening {
   position: fixed; inset: auto 12px calc(var(--tabbar-h) + 110px + env(safe-area-inset-bottom)) 12px; z-index: 19;
   max-width: 616px; margin: 0 auto; background: var(--surface); border-radius: 20px; padding: 16px; box-shadow: 0 12px 40px rgba(0,0,0,.18);
@@ -396,6 +399,9 @@ label.check input { width: 22px; height: 22px; flex: none; margin-top: 1px; }
 .soon-badge { margin: 0; padding: 6px 10px; border-radius: 12px; background: var(--warn-soft); color: var(--warn-ink); }
 .tile-check { position: absolute; top: 6px; right: 6px; width: 34px; height: 34px; border-radius: 50%; border: 2px solid var(--line); background: var(--surface); color: transparent; display: grid; place-items: center; }
 .tile-check:hover, .tile-check:active { border-color: var(--accent); color: var(--accent); }
+.tile-check.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.tile.is-done .tile-main { opacity: .6; }
+.tile.is-done .item-name { text-decoration: line-through; }
 .sheet-backdrop.top { z-index: 70; }
 .offer-detail { display: grid; gap: 12px; }
 .offer-img { width: 100%; max-height: 260px; object-fit: contain; background: #fff; border-radius: 14px; }

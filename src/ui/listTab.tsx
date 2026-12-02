@@ -49,7 +49,7 @@ export function ListTab({ backend, user, household, items, savings, toast, varia
   const [text, setText] = useState('');
   const [listening, setListening] = useState(false);
   const [live, setLive] = useState('');
-  const [showDone, setShowDone] = useState(false);
+  const [showDone, setShowDone] = useState(variant === 'v3');
   const [editId, setEditId] = useState<string | null>(null);
   const [pickId, setPickId] = useState<string | null>(null);
   const [dictating, setDictating] = useState('');
@@ -63,8 +63,10 @@ export function ListTab({ backend, user, household, items, savings, toast, varia
   const featQuick = useFeature('schnell');
   const recRef = useRef<Listening | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
-  const open = items.filter((i) => !i.done);
-  const done = items.filter((i) => i.done);
+  // Kacheln: Abgehaktes bleibt kurz mit grünem Haken stehen, statt sofort zu verschwinden
+  const [linger, setLinger] = useState<Set<string>>(new Set());
+  const open = items.filter((i) => !i.done || linger.has(i.id));
+  const done = items.filter((i) => i.done && !linger.has(i.id));
   const multi = household.members.length > 1;
   const showWho = useMulti(household);
   const featRecipe = useFeature('rezept');
@@ -174,6 +176,10 @@ export function ListTab({ backend, user, household, items, savings, toast, varia
   const toggle = (it: ItemDoc) => {
     vibrate();
     setDone(backend, household, it, !it.done, savings);
+    if (!it.done && variant === 'v3') {
+      setLinger((s) => new Set(s).add(it.id));
+      setTimeout(() => setLinger((s) => { const n = new Set(s); n.delete(it.id); return n; }), 2500);
+    }
     if (!it.done && variant === 'v3') toast(`${it.name} im Wagen`, () => setDone(backend, household, { ...it, done: true }, false, savings));
   };
   const clearAll = () => {
@@ -488,7 +494,7 @@ function Tile({ it, best, onToggle, onEdit, soon, whoName }: { it: ItemDoc; best
         {soon && !it.done && <span class="tile-soon" data-testid="soon" title={soon}>⏳ {soon.split(' bei ')[0]}</span>}
         {best && !it.done && <span class={`tile-price ${best[1].offer.coupon ? 'coupon' : ''}`}>{euro(best[1].cost)}</span>}
       </button>
-      {!it.done && <button class="tile-check" onClick={() => onToggle(it)} aria-label={`${it.name} abhaken`}><IconCheck size={16} /></button>}
+      <button class={`tile-check ${it.done ? 'on' : ''}`} onClick={() => onToggle(it)} aria-label={it.done ? `${it.name} ist abgehakt` : `${it.name} abhaken`} aria-pressed={it.done}><IconCheck size={16} /></button>
     </li>
   );
 }
