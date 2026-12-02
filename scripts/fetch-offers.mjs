@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = path.join(ROOT, 'public', 'data', 'offers');
-const DEFAULT_ZIPS = ['97461', '97437'];
+export const DEFAULT_ZIPS = ['97461', '97437'];
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36';
 const MAX_TERMS = Number(process.env.MAX_TERMS ?? 260);
 const ONLY_NEW = process.env.ONLY_NEW === '1'; // nur Orte ohne Datei oder mit neuen Begriffen
@@ -113,7 +113,7 @@ async function search(keys, zip, term) {
   return [];
 }
 
-async function readRequests() {
+export async function readRequests() {
   let projectId = null;
   try {
     const cfg = JSON.parse(await fs.readFile(path.join(ROOT, 'src/lib/firebase-config.json'), 'utf8'));
