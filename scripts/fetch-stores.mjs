@@ -8,20 +8,21 @@ import { DEFAULT_ZIPS, normalizeChain, readRequests } from './fetch-offers.mjs';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = path.join(ROOT, 'public', 'data', 'stores');
 const SERVERS = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter'];
-const SHOPS = 'supermarket|discount|chemist|convenience|variety_store|department_store|doityourself|furniture|hardware';
-const RADIUS = 25000; // Umkreis für Geschäfte, die es im Ort selbst nicht gibt
+const SHOPS = 'supermarket|discount|chemist|variety_store|department_store';
+const RADIUS = 20000; // Umkreis für Geschäfte, die es im Ort selbst nicht gibt
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function overpass(q) {
   let last;
-  for (let i = 0; i < SERVERS.length * 2; i++) {
+  for (let i = 0; i < SERVERS.length; i++) {
     const url = SERVERS[i % SERVERS.length];
     try {
-      const res = await fetch(url, { method: 'POST', body: new URLSearchParams({ data: q }), headers: { 'user-agent': 'einkaufsapp-geschaefte/1.0' } });
+      const res = await fetch(url, { method: 'POST', body: new URLSearchParams({ data: q }), headers: { 'user-agent': 'einkaufsapp-geschaefte/1.0' }, signal: AbortSignal.timeout(100_000) });
       if (res.ok) return await res.json();
       last = new Error(`${url}: HTTP ${res.status}`);
     } catch (e) { last = e; }
-    await sleep(3000 * (i + 1));
+    console.error('Overpass:', String(last?.message ?? last));
+    await sleep(2000);
   }
   throw last;
 }
