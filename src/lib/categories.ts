@@ -63,6 +63,20 @@ export function categorize(name: string): Category {
   return byId('sonst');
 }
 
+// Wörter, die nur zusammen mit einem anderen Wort einen Artikel ergeben ("Kaffee Pads", "Passierte Tomaten")
+const NOT_ALONE = new Set(['passierte', 'pads', 'kapsel', 'kapseln', 'tab', 'tabs', 'filet', 'laugen', 'dose', 'konserve', 'tk', 'fertig', 'schwein', 'rind', 'gewuerz', 'pulver']);
+
+/** Ist das einzelne Wort selbst ein bekannter Artikel (nicht nur ein Beiwort wie "Bio" oder "frische")? */
+export function isItemWord(word: string): boolean {
+  const w = normalize(word);
+  if (!w || w.includes(' ') || NOT_ALONE.has(w)) return false;
+  for (const [k] of INDEX) {
+    if (k.includes(' ') || k.length < 3) continue;
+    if (w === k || w === k + 'n' || w === k + 's' || w === k + 'e' || w === k + 'en' || (k.length >= 4 && w.endsWith(k))) return true;
+  }
+  return w === 'ei' || w === 'eier';
+}
+
 export function byId(id: string): Category {
   return CATEGORIES.find((c) => c.id === id) ?? CATEGORIES[CATEGORIES.length - 1];
 }

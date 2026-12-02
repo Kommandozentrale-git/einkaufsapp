@@ -37,3 +37,23 @@ describe('Spracheingabe zerlegen', () => {
     expect(parseShoppingText('Milch. Brot!')).toHaveLength(2);
   });
 });
+
+describe('gesprochen ohne Kommas', () => {
+  const p = (t: string) => parseShoppingText(t).map((i) => `${i.qty} ${i.unit} ${i.name}`);
+  it('trennt bekannte Artikel und Mengen', () => {
+    expect(p('Wir brauchen Milch Brot und Eier')).toEqual(['1 Stk Milch', '1 Stk Brot', '1 Stk Eier']);
+    expect(p('Milch drei Paprika zwei Liter Wasser')).toEqual(['1 Stk Milch', '3 Stk Paprika', '2 l Wasser']);
+    expect(p('zwei Gurken drei Tomaten')).toEqual(['2 Stk Gurken', '3 Stk Tomaten']);
+  });
+  it('lässt zusammengehörige Namen zusammen', () => {
+    expect(p('Bio Eier und passierte Tomaten')).toEqual(['1 Stk Bio Eier', '1 Stk Passierte Tomaten']);
+    expect(p('Kaffee Pads')).toEqual(['1 Stk Kaffee Pads']);
+    expect(p('Eier 10 Stück')).toEqual(['10 Stk Eier']);
+    expect(p('Tomaten 500 g')).toEqual(['500 g Tomaten']);
+  });
+  it('Kommazahlen, Füllwörter am Ende, ein paar', () => {
+    expect(p('1,5 Liter Cola')).toEqual(['1.5 l Cola']);
+    expect(p('drei Becher Joghurt bitte')).toEqual(['3 Becher Joghurt']);
+    expect(p('ein paar Bananen')).toEqual(['1 Stk Bananen']);
+  });
+});

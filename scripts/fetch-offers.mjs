@@ -186,6 +186,22 @@ async function main() {
   if (failures === zips.length) process.exit(1);
 }
 
+/** Schnellprüfung der Quelle: ein Suchbegriff je Ort, nichts wird gespeichert. */
+async function probe() {
+  const keys = await getKeys();
+  console.log('Schlüssel gefunden');
+  let total = 0;
+  for (const zip of DEFAULT_ZIPS) {
+    for (const term of ['milch', 'butter', 'kaffee']) {
+      const offers = (await search(keys, zip, term)).map((r) => mapOffer(r, term)).filter(Boolean);
+      total += offers.length;
+      console.log(`${zip} "${term}": ${offers.length} Angebote` + (offers[0] ? ` – z. B. ${offers[0].chain}: ${offers[0].title} ${offers[0].price} €${offers[0].packSize ? ` (${offers[0].packSize})` : ''}` : ''));
+      await sleep(300);
+    }
+  }
+  if (!total) { console.error('Keine Angebote gefunden'); process.exit(1); }
+}
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  main().catch((e) => { console.error(e); process.exit(1); });
+  (process.env.PROBE === '1' ? probe() : main()).catch((e) => { console.error(e); process.exit(1); });
 }

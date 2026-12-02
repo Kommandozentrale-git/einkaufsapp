@@ -97,7 +97,19 @@ export function costForOffer(item: Pick<Item, 'qty' | 'unit'>, offer: Offer): nu
     }
     return round2(offer.price);
   }
+  // Stückzahl-Packungen ("10er Eier", "6 Stück"): 10 Eier = 1 Packung, nicht 10 Packungen.
+  // Kleine Mengen (z. B. 2 Klopapier bei 8er-Packung) bleiben Packungen.
+  const count = packCount(offer);
+  if (item.unit === 'Stk' && count > 1 && item.qty >= count / 2) {
+    return round2(Math.ceil(item.qty / count - 1e-9) * offer.price);
+  }
   return round2(offer.price * item.qty);
+}
+
+export function packCount(offer: Pick<Offer, 'title' | 'packSize'>): number {
+  const m = `${offer.packSize ?? ''} ${offer.title}`.toLowerCase().match(/(\d+)\s*(?:er\b|-?er-|stück|stk|st\.|st\b|x\b)/);
+  const n = m ? parseInt(m[1], 10) : 0;
+  return n > 1 && n <= 100 ? n : 0;
 }
 
 /** Normalpreis-Variante von costForOffer (statt-Preis). */

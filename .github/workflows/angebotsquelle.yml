@@ -1,0 +1,25 @@
+name: Angebotsquelle prüfen
+
+# Kurzer Test, ob die Angebotsquelle erreichbar ist und echte Angebote für Hofheim und Haßfurt liefert.
+# Speichert nichts und verändert die veröffentlichte App nicht.
+on:
+  push:
+    branches: [main]
+    paths: ['scripts/fetch-offers.mjs', '.github/workflows/angebotsquelle.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pruefen:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: node scripts/fetch-offers.mjs
+        env:
+          PROBE: '1'

@@ -127,7 +127,7 @@ label input { color: var(--text); }
 }
 .check.on { background: var(--accent); border-color: var(--accent); }
 .item-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; align-items: flex-start; }
-.item-name { border: 0; background: none; padding: 0; font-weight: 600; font-size: 17px; text-align: left; overflow-wrap: anywhere; }
+.item-name { border: 0; background: none; padding: 0; font-weight: 600; font-size: 17px; text-align: left; overflow-wrap: break-word; hyphens: auto; -webkit-hyphens: auto; }
 .item-name.static { font-weight: 600; }
 .is-done .item-name { text-decoration: line-through; color: var(--muted); font-weight: 500; }
 .items.done .item { opacity: .75; box-shadow: none; background: var(--surface-2); }
@@ -266,7 +266,7 @@ input.plz { width: 92px; flex: none; }
 }
 .tile-main:active { transform: scale(.95); }
 .tile-emoji { font-size: 34px; line-height: 1; }
-.tile .item-name { font-weight: 700; font-size: 14px; line-height: 1.2; overflow-wrap: anywhere; max-width: 100%; }
+.tile .item-name { font-weight: 700; font-size: 14px; line-height: 1.2; overflow-wrap: break-word; hyphens: auto; -webkit-hyphens: auto; max-width: 100%; }
 .tile-qty { font-size: 12px; color: var(--muted); font-weight: 600; min-height: 14px; }
 .tile-price { position: absolute; top: 8px; left: 8px; font-size: 11px; font-weight: 800; color: var(--save); background: var(--accent-soft); padding: 2px 6px; border-radius: 999px; }
 .tile-price.coupon { color: var(--warn-ink); background: var(--warn-soft); }
@@ -282,3 +282,9 @@ input.plz { width: 92px; flex: none; }
 .qty.big .unit { font-size: 16px; }
 @keyframes up { from { transform: translateY(40px); opacity: 0; } to { transform: none; opacity: 1; } }
 @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
+
+/* Feinschliff: Meldungen unten über dem Mikrofon (Daumenbereich, verdecken keine Überschrift) */
+.toast { top: auto; bottom: calc(var(--tabbar-h) + 106px + env(safe-area-inset-bottom)); text-wrap: balance; width: max-content; animation: toast-in .18s ease-out; }
+@keyframes toast-in { from { opacity: 0; transform: translate(-50%, 8px); } to { opacity: 1; transform: translate(-50%, 0); } }
+/* Einheit gut lesbar und als Auswahl erkennbar */
+.unit { color: var(--text); font-weight: 600; min-width: 44px; padding: 4px 14px 4px 6px; background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%); background-position: right 5px center, right 1px center; background-size: 4px 4px, 4px 4px; background-repeat: no-repeat; }

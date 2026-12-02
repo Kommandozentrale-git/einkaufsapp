@@ -82,3 +82,15 @@ describe('Sparvorschlag', () => {
 });
 
 function round(n: number) { return Math.round(n * 100) / 100; }
+
+describe('Stückpackungen', () => {
+  const eier = { id: 'e', title: 'Freiland-Eier Gr. M 10er', price: 2.29, chain: 'Netto', to: '2099-12-31' } as any;
+  it('10 Eier sind eine 10er-Packung', () => {
+    expect(costForOffer({ qty: 10, unit: 'Stk' }, eier)).toBe(2.29);
+    expect(costForOffer({ qty: 6, unit: 'Stk' }, eier)).toBe(2.29);
+    expect(costForOffer({ qty: 20, unit: 'Stk' }, eier)).toBe(4.58);
+  });
+  it('2 Klopapier bei 8er-Packung sind 2 Packungen', () => {
+    expect(costForOffer({ qty: 2, unit: 'Stk' }, { ...eier, title: 'Toilettenpapier 8 x 150 Blatt', price: 3 })).toBe(6);
+  });
+});

@@ -1,4 +1,5 @@
 // Zerlegt gesprochene oder getippte Sätze in einzelne Einkaufsartikel mit Menge und Einheit.
+import { isItemWord } from './categories';
 
 export type Unit = 'Stk' | 'Pck' | 'kg' | 'g' | 'l' | 'ml' | 'Fl' | 'Dose' | 'Glas' | 'Becher' | 'Beutel' | 'Bund' | 'Kasten' | 'Rolle' | 'Tafel' | 'Netz';
 
@@ -42,10 +43,32 @@ const FILLER = /^(und|noch|bitte|außerdem|auch|dann|wir|brauchen|brauche|ich|ka
 /** Trennt einen Satz an Kommas, "und", "sowie", "außerdem" usw. */
 export function splitPhrases(text: string): string[] {
   return text
-    .replace(/[.;!?\n]+/g, ',')
+    .replace(/(\d),(\d)/g, '$1#$2') // Dezimalkomma ("1,5 Liter") nicht als Trenner werten
+    .replace(/[.;!?\n](?!\d)/g, ',')
     .split(/,|\s+(?:und|sowie|außerdem|plus|dazu|noch dazu)\s+/i)
-    .map((s) => s.trim())
+    .map((s) => s.replace(/#/g, ',').trim())
+    .flatMap(splitAtNumbers)
     .filter(Boolean);
+}
+
+/** Gesprochen kommen oft keine Kommas: "Milch drei Paprika zwei Liter Wasser" -> vor jeder Zahl trennen,
+ *  außer die Zahl gehört als Menge ans Ende ("Eier 10 Stück", "Tomaten 500 g"). */
+function splitAtNumbers(phrase: string): string[] {
+  const t = phrase.replace(/(\d)([a-zA-ZäöüÄÖÜß]+)/g, '$1 $2').split(/\s+/).filter(Boolean);
+  const out: string[][] = [[]];
+  for (let i = 0; i < t.length; i++) {
+    const cur = out[out.length - 1];
+    const isNum = parseNumber(t[i]) !== null && !/^(mal)$/i.test(t[i]);
+    if (isNum && cur.length > 0 && parseNumber(cur[cur.length - 1]) === null && !FILLER.test(cur[cur.length - 1]) && !(cur[cur.length - 1].toLowerCase() in UNIT_WORDS)) {
+      // Rest nach Zahl (und Einheit) enthält noch ein Wort? Dann beginnt hier ein neuer Artikel
+      let j = i + 1;
+      while (j < t.length && parseNumber(t[j]) !== null) j++;
+      if (j < t.length && t[j].toLowerCase() in UNIT_WORDS) j++;
+      if (j < t.length && !FILLER.test(t[j])) { out.push([t[i]]); continue; }
+    }
+    cur.push(t[i]);
+  }
+  return out.map((x) => x.join(' '));
 }
 
 function parseNumber(token: string): number | null {
@@ -81,6 +104,8 @@ export function parsePhrase(phrase: string): ParsedItem | null {
   if (n0 !== null && tokens.length > 1) {
     qty = n0;
     tokens.shift();
+    // "ein paar Bananen" = ein paar, keine feste Menge
+    if (qty === 1 && tokens.length > 1 && /^paar$/i.test(tokens[0])) tokens.shift();
     // "ein halbes Kilo"
     const n1 = tokens.length ? parseNumber(tokens[0]) : null;
     if (n1 !== null && n1 < 1 && tokens.length > 1) {
@@ -107,6 +132,7 @@ export function parsePhrase(phrase: string): ParsedItem | null {
   }
 
   while (tokens.length && FILLER.test(tokens[0])) tokens.shift();
+  while (tokens.length > 1 && FILLER.test(tokens[tokens.length - 1])) tokens.pop();
   const name = tokens.map(capitalize).join(' ').trim();
   if (!name || /^\d+$/.test(name)) return null;
 
@@ -124,7 +150,16 @@ export function parsePhrase(phrase: string): ParsedItem | null {
 export function parseShoppingText(text: string): ParsedItem[] {
   return splitPhrases(text)
     .map(parsePhrase)
-    .filter((x): x is ParsedItem => x !== null);
+    .filter((x): x is ParsedItem => x !== null)
+    .flatMap(splitKnownWords);
+}
+
+/** "Milch Brot Eier" ohne Pausenwörter: nur trennen, wenn jedes Wort für sich ein bekannter Artikel ist
+ *  (so bleiben "Bio Eier" oder "Passierte Tomaten" zusammen). Die Menge gehört zum ersten Artikel. */
+function splitKnownWords(it: ParsedItem): ParsedItem[] {
+  const words = it.name.split(' ');
+  if (words.length < 2 || !words.every(isItemWord)) return [it];
+  return words.map((w, i) => (i === 0 ? { ...it, name: w } : { name: w, qty: 1, unit: 'Stk' as Unit }));
 }
 
 export function formatQty(qty: number, unit: Unit): string {

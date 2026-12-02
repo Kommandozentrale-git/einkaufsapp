@@ -39,11 +39,25 @@ export function ListTab({ backend, user, household, items, savings, toast, varia
   const add = async (parsed: ParsedItem[]) => {
     if (!parsed.length) return;
     vibrate();
+    // Doppelte im selben Satz zusammenfassen ("Milch und 2 Milch" = 3 Milch)
+    const merged: ParsedItem[] = [];
+    for (const p of parsed) {
+      const m = merged.find((x) => x.name.toLowerCase() === p.name.toLowerCase());
+      if (m && m.unit === p.unit) m.qty = round2(m.qty + p.qty);
+      else if (!m) merged.push({ ...p });
+    }
+    parsed = merged;
     const fresh: ParsedItem[] = [];
+    let already = 0;
     for (const p of parsed) {
       const existing = open.find((i) => i.name.toLowerCase() === p.name.toLowerCase() && i.unit === p.unit);
+      const sameName = open.find((i) => i.name.toLowerCase() === p.name.toLowerCase());
       if (existing) await backend.updateItem(household.id, existing.id, { qty: round2(existing.qty + p.qty) });
-      else {
+      else if (sameName) {
+        // Steht schon drauf, aber in anderer Einheit: ohne Mengenangabe nichts verdoppeln, sonst die neue Menge übernehmen
+        if (!(p.qty === 1 && p.unit === 'Stk')) await backend.updateItem(household.id, sameName.id, { qty: p.qty, unit: p.unit });
+        else already++;
+      } else {
         // Bereits abgehakt? Dann wieder auf die Liste holen statt doppelt anzulegen
         const old = done.find((i) => i.name.toLowerCase() === p.name.toLowerCase());
         if (old) await backend.updateItem(household.id, old.id, { done: false, qty: p.qty, unit: p.unit });
@@ -52,7 +66,7 @@ export function ListTab({ backend, user, household, items, savings, toast, varia
     }
     if (fresh.length) await backend.addItems(household.id, user.uid, fresh);
     backend.recordHistory(household.id, parsed);
-    toast(parsed.length === 1 ? `${parsed[0].name} hinzugefügt` : `${parsed.length} Artikel hinzugefügt`);
+    toast(parsed.length === 1 && already ? `${parsed[0].name} steht schon auf der Liste` : parsed.length === 1 ? `${parsed[0].name} hinzugefügt` : `${parsed.length} Artikel hinzugefügt`);
   };
 
   const submit = async (e: Event) => {
