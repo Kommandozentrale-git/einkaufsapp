@@ -32,6 +32,8 @@ export interface Item {
   done: boolean;
   /** Fest gewähltes Produkt in einem bestimmten Geschäft (optional) */
   pick?: ItemPick | null;
+  /** Sorte oder Marke, z. B. "Schwein" oder "jung, am Stück" */
+  note?: string;
 }
 
 export interface ItemPick { offerId: string; title: string; store: string; price: number }
@@ -228,9 +230,29 @@ export interface ItemAnalysis {
   bestByStore: Map<string, { cost: number; offer: StoreOffer }>;
 }
 
+/** Oberbegriffe: ohne Sorte kein Angebot raten (sonst wird aus „Fleisch“ irgendein Hackfleisch für 0,99 €). */
+const GENERIC_ITEMS = new Set(['fleisch', 'obst', 'gemuese', 'getraenke', 'lebensmittel', 'suesses', 'suessigkeiten', 'snacks', 'drogerie']);
+export function isGenericItem(name: string): boolean { return GENERIC_ITEMS.has(normalize(name)); }
+
+/** Passende Angebote für einen Artikel; die eingetragene Sorte grenzt ein, wenn es dazu Treffer gibt. */
+export function matchesForItem<T extends Offer>(item: Pick<Item, 'name' | 'note'>, offers: T[]): T[] {
+  const note = (item.note ?? '').trim();
+  if (isGenericItem(item.name)) {
+    if (!note) return [];
+    // „Fleisch“ mit Sorte „Hackfleisch“ oder „Schwein“: nach der Sorte suchen, aber nur Fleisch-Angebote
+    const bySort = offers.filter((o) => offerMatchesItem(o, note));
+    if (bySort.length) return bySort;
+  }
+  const all = offers.filter((o) => offerMatchesItem(o, item.name));
+  const words = normalize(note).split(' ').filter((w) => w.length >= 3 && !/\d/.test(w) && !FILLER_WORDS.has(w) && w !== 'eigenmarke');
+  if (!words.length) return all;
+  const stem = (w: string) => w.replace(/(en|e|n|s)$/, '');
+  const fit = all.filter((o) => { const t = normalize(`${o.title} ${o.brand ?? ''}`).replace(/ /g, ''); return words.some((w) => t.includes(stem(w))); });
+  return fit.length ? fit : all;
+}
+
 export function analyzeItem(item: Item, offers: StoreOffer[], known: Map<string, KnownPrice>): ItemAnalysis {
-  const all = offers
-    .filter((o) => offerMatchesItem(o, item.name))
+  const all = matchesForItem(item, offers)
     .map((o) => ({ o, cost: costForOffer(item, o) }))
     .sort((a, b) => a.cost - b.cost);
   // Fest gewähltes Produkt: nur dieses Angebot zählt (solange es gilt)

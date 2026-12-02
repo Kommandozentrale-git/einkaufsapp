@@ -1,6 +1,6 @@
 // "Lieber warten?": Angebote, die in den nächsten Tagen beginnen und günstiger sind als heute.
 import type { Item, StoreOffer } from './savings';
-import { costForOffer, euro, offerMatchesItem, round2 } from './savings';
+import { costForOffer, euro, matchesForItem, round2 } from './savings';
 
 export interface SoonDeal { offer: StoreOffer; cost: number; save: number | null; from: string }
 
@@ -15,11 +15,10 @@ export function dayLabel(from: string, today = new Date()): string {
 }
 
 /** Günstigstes kommendes Angebot, wenn es spürbar günstiger ist als heute (mind. 10 Cent und 5 %), oder es heute gar keins gibt. */
-export function soonDeal(item: Pick<Item, 'name' | 'qty' | 'unit'>, upcoming: StoreOffer[], nowCost: number | null, stores: string[] = []): SoonDeal | null {
+export function soonDeal(item: Pick<Item, 'name' | 'qty' | 'unit' | 'note'>, upcoming: StoreOffer[], nowCost: number | null, stores: string[] = []): SoonDeal | null {
   let best: SoonDeal | null = null;
-  for (const o of upcoming) {
+  for (const o of matchesForItem(item, upcoming)) {
     if (stores.length && !stores.includes(o.store)) continue;
-    if (!offerMatchesItem(o, item.name)) continue;
     const cost = costForOffer(item, o);
     if (!best || cost < best.cost) best = { offer: o, cost, save: null, from: o.from ?? '' };
   }
