@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { priceKey, computeSavings, costForOffer, offerMatchesItem, parsePackSize, type Item, type StoreOffer, type KnownPrice } from '../../src/lib/savings';
+import { priceKey, computeSavings, costForOffer, matchesForItem, offerMatchesItem, parsePackSize, type Item, type StoreOffer, type KnownPrice } from '../../src/lib/savings';
 
 const offer = (o: Partial<StoreOffer> & { id: string; title: string; price: number; chain: string; place: string }): StoreOffer =>
   ({ store: `${o.chain} ${o.place}`, ...o }) as StoreOffer;
@@ -106,5 +106,22 @@ describe('ganze Packungen', () => {
   });
   it('lose Äpfel je kg anteilig', () => {
     expect(costForOffer({ qty: 1.5, unit: 'kg' }, { ...base, title: 'Äpfel', price: 1.99, packSize: '1 kg', refPrice: 1.99, refUnit: 'kg' } as never)).toBe(2.99);
+  });
+});
+
+describe('Sorte grenzt ein', () => {
+  const o = (id: string, title: string, price: number) => offer({ id, title, price, chain: 'Rewe', place: 'Hofheim' });
+  const offers = [o('1', 'Gemischtes Hackfleisch', 0.99), o('2', 'Schweineschnitzel', 5.99), o('3', 'Tulip Frühstücksfleisch', 2.49), o('4', 'Rinderhackfleisch', 4.59)];
+  it('„Fleisch“ ohne Sorte bekommt kein geratenes Angebot', () => {
+    expect(matchesForItem({ name: 'Fleisch' }, offers)).toEqual([]);
+  });
+  it('„Fleisch“ mit Sorte Hackfleisch sucht Hackfleisch', () => {
+    expect(matchesForItem({ name: 'Fleisch', note: 'Hackfleisch' }, offers).map((x) => x.id).sort()).toEqual(['1', '4']);
+  });
+  it('Sorte „Rind“ grenzt Hackfleisch ein', () => {
+    expect(matchesForItem({ name: 'Hackfleisch', note: 'Rind' }, offers).map((x) => x.id)).toEqual(['4']);
+  });
+  it('Sorte ohne Treffer: alle passenden bleiben', () => {
+    expect(matchesForItem({ name: 'Hackfleisch', note: 'Lamm' }, offers).map((x) => x.id).sort()).toEqual(['1', '4']);
   });
 });
