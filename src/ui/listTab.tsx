@@ -6,6 +6,7 @@ import type { SavingsResult, StoreOffer } from '../lib/savings';
 import { historyKey } from '../lib/backend';
 import { ProductSheet } from './productPick';
 import { useFeature } from './bausteine';
+import { applyPrefs } from '../lib/prefs';
 import { normalize } from '../lib/savings';
 import { euro, evaluatePlan, round2 } from '../lib/savings';
 import { listen, speechSupported, type Listening } from '../lib/speech';
@@ -73,18 +74,7 @@ export function ListTab({ backend, user, household, items, savings, toast, varia
       }
     }
     // Gelernt: was ihr bei diesem Artikel zuletzt genau gewählt habt, wieder übernehmen
-    const withPrefs = fresh.map((p) => {
-      const pref = household.history?.[historyKey(p.name)]?.pref;
-      if (!pref) return p;
-      const out: ParsedItem & { note?: string; pick?: { offerId: string; title: string; store: string; price: number } } = { ...p };
-      if (pref.note) out.note = pref.note;
-      if (pref.title) {
-        const same = offers.filter((o) => normalize(o.title) === normalize(pref.title!));
-        const o = same.find((x) => x.store === pref.store) ?? same.find((x) => x.chain === pref.chain);
-        if (o) out.pick = { offerId: o.id, title: o.title, store: o.store, price: o.price };
-      }
-      return out;
-    });
+    const withPrefs = applyPrefs(fresh, household, offers);
     if (fresh.length) await backend.addItems(household.id, user.uid, withPrefs);
     backend.recordHistory(household.id, parsed);
     toast(parsed.length === 1 && already ? `${parsed[0].name} steht schon auf der Liste` : parsed.length === 1 ? `${parsed[0].name} hinzugefügt` : `${parsed.length} Artikel hinzugefügt`);

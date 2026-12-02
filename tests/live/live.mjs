@@ -24,7 +24,7 @@ for (const device of ['iPhone 13', 'Pixel 7']) {
   const page = await ctx.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
-  page.on('console', (m) => { if (m.type() === 'error' && !/data\/offers|404/.test(m.text())) errors.push(m.text()); });
+  page.on('console', (m) => { if (m.type() === 'error' && !/data\/offers|404|ERR_TUNNEL_CONNECTION_FAILED/.test(m.text())) errors.push(m.text()); });
   const tag = `[${v} ${device}]`;
 
   await step(`${tag} Seite lädt über HTTPS`, async () => {
@@ -74,6 +74,32 @@ for (const device of ['iPhone 13', 'Pixel 7']) {
     await page.getByRole('button', { name: 'Brot abhaken' }).click();
     await page.getByText({ v1: 'Erledigt (1)', v2: 'Im Wagen (1)', v3: 'Zuletzt gekauft (1)' }[v]).waitFor();
   });
+  await step(`${tag} Produkt wählen: Sorte festlegen`, async () => {
+    if (v === 'v3') { await page.getByRole('button', { name: 'Milch bearbeiten' }).click(); await page.getByRole('button', { name: /Produkt & Geschäft wählen/ }).click(); }
+    else await page.getByRole('button', { name: 'Produkt für Milch wählen' }).click();
+    const dlg = page.getByRole('dialog', { name: 'Produkt für Milch wählen' });
+    await dlg.getByLabel('Sorte oder Marke').fill('fettarm');
+    await dlg.getByRole('button', { name: 'Fertig' }).click();
+    await row(page, 'Milch').getByText('fettarm').waitFor();
+  });
+  await step(`${tag} Favoriten: Strichcode im Foto wird gelesen`, async () => {
+    await page.getByRole('button', { name: /^Favoriten/ }).click();
+    await page.getByTestId('fav-photo').setInputFiles(new URL('../fixtures/strichcode.jpg', import.meta.url).pathname);
+    const draft = page.getByRole('dialog', { name: 'Neuer Favorit' });
+    await draft.waitFor({ timeout: 30000 });
+    const t = await draft.innerText();
+    assert.ok(!t.includes('Kein Strichcode'), 'Strichcode nicht erkannt');
+    await draft.getByLabel('Name des Produkts').fill('Testmilch');
+    await draft.getByRole('button', { name: 'Als Favorit speichern' }).click();
+    await page.getByTestId('favorite').filter({ hasText: 'Testmilch' }).waitFor();
+  });
+  await step(`${tag} Favorit auf die Liste`, async () => {
+    await page.getByLabel('Favorit eintippen').fill('Butter');
+    await page.getByRole('button', { name: 'Favorit speichern' }).click();
+    const fav = page.getByTestId('favorite').filter({ hasText: 'Butter' });
+    await fav.getByRole('button', { name: 'Auf die Liste' }).click();
+    await fav.getByRole('button', { name: 'Steht auf der Liste' }).waitFor();
+  });
   await step(`${tag} Sparen, Tour und Mehr öffnen sich`, async () => {
     await page.getByRole('button', { name: /^Sparen/ }).click();
     await page.getByRole('heading', { name: 'Sparen' }).waitFor();
@@ -98,7 +124,7 @@ for (const device of ['iPhone 13', 'Pixel 7']) {
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     assert.ok(overflow <= 0, `${overflow}px zu breit`);
   });
-  await step(`${tag} Keine Fehler`, async () => assert.deepEqual(errors, []));
+  await step(`${tag} Keine Fehler`, async () => assert.deepEqual(errors, [], errors.join(" | ")));
   await ctx.close();
 }
 

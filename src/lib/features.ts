@@ -4,7 +4,7 @@ export interface Feature { id: string; name: string; desc: string; status: 'stab
 export const FEATURES: Feature[] = [
   { id: 'favoriten', name: 'Favoriten mit Strichcode-Foto', desc: 'Lieblingsprodukte fotografieren, Produkt wird erkannt, Angebote dazu', status: 'stabil', default: true },
   { id: 'produktwahl', name: 'Produkt & Geschäft wählen', desc: 'Bei jedem Artikel genaue Sorte oder Angebot festlegen, App merkt es sich', status: 'stabil', default: true },
-  { id: 'schnell', name: 'Oft gekauft / Schnell hinzufügen', desc: 'Leiste mit euren häufigsten Artikeln über der Liste', status: 'stabil', default: true },
+  { id: 'schnell', name: 'Oft gekauft / Schnell hinzufügen', desc: 'Leiste mit euren häufigsten Artikeln über der Liste (Version 2 und 3)', status: 'stabil', default: true },
   { id: 'bon', name: 'Kassenbon einlesen', desc: 'Bon fotografieren, Preise werden als eure Normalpreise übernommen', status: 'Versuch', default: true },
 ];
 
