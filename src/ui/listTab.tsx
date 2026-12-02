@@ -1,7 +1,11 @@
 import { useRef, useState } from 'preact/hooks';
 import type { Backend, Household, ItemDoc, User } from '../lib/backend';
 import { UNITS, parseShoppingText, qtyStep, type Unit } from '../lib/parser';
-import type { SavingsResult } from '../lib/savings';
+import type { SavingsResult, StoreOffer } from '../lib/savings';
+import { historyKey } from '../lib/backend';
+import { applyPrefs } from '../lib/prefs';
+import { ProductSheet } from './productPick';
+import { useFeature } from './bausteine';
 import { euro, round2 } from '../lib/savings';
 import { listen, speechSupported, type Listening } from '../lib/speech';
 import { IconCheck, IconMic, IconMinus, IconPlus, IconSend, IconTag, IconTrash } from './icons';
@@ -13,9 +17,13 @@ interface Props {
   items: ItemDoc[];
   savings: SavingsResult | null;
   toast: (m: string) => void;
+  offers: StoreOffer[];
 }
 
-export function ListTab({ backend, user, household, items, savings, toast }: Props) {
+export function ListTab({ backend, user, household, items, savings, toast, offers }: Props) {
+  const [pickId, setPickId] = useState<string | null>(null);
+  const featPick = useFeature('produktwahl');
+  const picking = items.find((i) => i.id === pickId) ?? null;
   const [text, setText] = useState('');
   const [listening, setListening] = useState(false);
   const [live, setLive] = useState('');
@@ -34,7 +42,7 @@ export function ListTab({ backend, user, household, items, savings, toast }: Pro
       if (existing) await backend.updateItem(household.id, existing.id, { qty: round2(existing.qty + p.qty) });
       else fresh.push(p);
     }
-    if (fresh.length) await backend.addItems(household.id, user.uid, fresh);
+    if (fresh.length) await backend.addItems(household.id, user.uid, applyPrefs(fresh, household, offers));
     toast(parsed.length === 1 ? `${parsed[0].name} hinzugefügt` : `${parsed.length} Artikel hinzugefügt`);
   };
 
@@ -93,7 +101,7 @@ export function ListTab({ backend, user, household, items, savings, toast }: Pro
       )}
 
       <ul class="items" aria-label="Offene Artikel">
-        {open.map((it) => <ItemRow key={it.id} it={it} backend={backend} hid={household.id} savings={savings} />)}
+        {open.map((it) => <ItemRow key={it.id} it={it} backend={backend} hid={household.id} savings={savings} onPick={featPick ? () => setPickId(it.id) : undefined} />)}
       </ul>
 
       {done.length > 0 && (
@@ -116,6 +124,8 @@ export function ListTab({ backend, user, household, items, savings, toast }: Pro
         </div>
       )}
 
+      {picking && <ProductSheet it={picking} offers={offers} backend={backend} hid={household.id} pref={household.history?.[historyKey(picking.name)]?.pref} onClose={() => setPickId(null)} />}
+
       <button class={`mic-fab ${listening ? 'active' : ''}`} onClick={mic} aria-label={listening ? 'Aufnahme beenden' : 'Per Sprache hinzufügen'}>
         <IconMic size={30} />
       </button>
@@ -123,7 +133,7 @@ export function ListTab({ backend, user, household, items, savings, toast }: Pro
   );
 }
 
-function ItemRow({ it, backend, hid, savings }: { it: ItemDoc; backend: Backend; hid: string; savings: SavingsResult | null }) {
+function ItemRow({ it, backend, hid, savings, onPick }: { it: ItemDoc; backend: Backend; hid: string; savings: SavingsResult | null; onPick?: () => void }) {
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(it.name);
   const analysis = savings?.analyses.find((a) => a.item.id === it.id);
@@ -145,8 +155,13 @@ function ItemRow({ it, backend, hid, savings }: { it: ItemDoc; backend: Backend;
         ) : (
           <button class="item-name" onClick={() => !it.done && setEditing(true)}>{it.name}</button>
         )}
+        {(it.note || it.pick) && !it.done && <span class="item-note">{it.pick ? `📌 ${it.pick.title}` : ''}{it.pick && it.note ? ' · ' : ''}{it.note}</span>}
         <div class="item-sub">
-        {best && !it.done && (
+        {!it.done && onPick ? (
+            <button class={`badge pick-btn ${best ? (best[1].offer.coupon ? 'coupon' : '') : 'choose'}`} onClick={onPick} aria-label={`Produkt für ${it.name} wählen`}>
+              {best ? <><IconTag size={13} /> {best[0]} · {euro(best[1].cost)}{best[1].offer.coupon ? ' · mit App/Coupon' : ''} ›</> : 'Sorte wählen ›'}
+            </button>
+          ) : best && !it.done && (
             <span class={`badge ${best[1].offer.coupon ? 'coupon' : ''}`}>
               <IconTag size={13} /> {best[0]} · {euro(best[1].cost)}{best[1].offer.coupon ? ' · mit App/Coupon' : ''}
             </span>

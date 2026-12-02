@@ -4,10 +4,10 @@ import { getAuth, onAuthStateChanged, signInAnonymously, signOut, connectAuthEmu
 import {
   initializeFirestore, persistentLocalCache, persistentMultipleTabManager,
   doc, collection, onSnapshot, setDoc, updateDoc, deleteDoc, getDoc, writeBatch,
-  arrayUnion, arrayRemove, serverTimestamp, deleteField, connectFirestoreEmulator,
+  arrayUnion, arrayRemove, serverTimestamp, deleteField, connectFirestoreEmulator, increment,
 } from 'firebase/firestore';
-import type { Backend, Household, ItemDoc, User, Unsub } from './backend';
-import { DEFAULT_PLACES, FriendlyError, friendlyAuthError, randomCode, saveName, savedName } from './backend';
+import type { Backend, FavoriteDoc, Household, ItemDoc, User, Unsub } from './backend';
+import { DEFAULT_PLACES, FriendlyError, friendlyAuthError, historyKey, randomCode, saveName, savedName } from './backend';
 import type { KnownPrice } from './savings';
 
 export interface FirebaseConfig {
@@ -148,7 +148,7 @@ export class FirebaseBackend implements Backend {
         misses = 0;
         cb({
           id: hid, name: d.name, code: d.code ?? '', members: d.members ?? [], memberNames: d.memberNames ?? {},
-          places: d.places ?? DEFAULT_PLACES, selectedStores: d.selectedStores ?? [], maxStores: d.maxStores ?? 2,
+          places: d.places ?? DEFAULT_PLACES, selectedStores: d.selectedStores ?? [], maxStores: d.maxStores ?? 2, history: d.history ?? {},
         });
       }, (e) => { if (debug) console.log('DBG household-error', e.code); if (!stopped) gone(); });
     };
@@ -175,7 +175,7 @@ export class FirebaseBackend implements Backend {
     const batch = writeBatch(this.db);
     let t = Date.now();
     for (const it of items) {
-      batch.set(doc(collection(this.db, 'households', hid, 'items')), { ...it, done: false, addedBy: uid, createdAt: t++ });
+      batch.set(doc(collection(this.db, 'households', hid, 'items')), JSON.parse(JSON.stringify({ ...it, done: false, addedBy: uid, createdAt: t++ })));
     }
     await batch.commit();
   }
@@ -186,6 +186,41 @@ export class FirebaseBackend implements Backend {
     const batch = writeBatch(this.db);
     for (const id of ids) batch.delete(doc(this.db, 'households', hid, 'items', id));
     await batch.commit();
+  }
+  async restoreItems(hid: string, items: ItemDoc[]) {
+    const batch = writeBatch(this.db);
+    for (const { id, ...rest } of items) batch.set(doc(this.db, 'households', hid, 'items', id), rest);
+    await batch.commit();
+  }
+  async recordHistory(hid: string, items: { name: string; qty: number; unit: ItemDoc['unit'] }[]) {
+    const patch: Record<string, unknown> = {};
+    for (const it of items) {
+      const k = historyKey(it.name);
+      patch[`history.${k}.name`] = it.name;
+      patch[`history.${k}.unit`] = it.unit;
+      patch[`history.${k}.qty`] = it.qty;
+      patch[`history.${k}.n`] = increment(1);
+      patch[`history.${k}.t`] = Date.now();
+    }
+    await updateDoc(doc(this.db, 'households', hid), patch as Record<string, never>).catch(() => undefined);
+  }
+  async rememberChoice(hid: string, name: string, pref: import('./backend').Preference | null) {
+    const k = historyKey(name);
+    await updateDoc(doc(this.db, 'households', hid), { [`history.${k}.name`]: name, [`history.${k}.pref`]: pref ? JSON.parse(JSON.stringify(pref)) : deleteField() } as Record<string, never>).catch(() => undefined);
+  }
+  watchFavorites(hid: string, cb: (f: FavoriteDoc[]) => void): Unsub {
+    return resilient((onErr) => onSnapshot(collection(this.db, 'households', hid, 'favorites'), (s) => cb(s.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<FavoriteDoc, 'id'>) })).sort((a, b) => b.createdAt - a.createdAt)), onErr));
+  }
+  async addFavorite(hid: string, f: Omit<FavoriteDoc, 'id'>) {
+    const ref = doc(collection(this.db, 'households', hid, 'favorites'));
+    await setDoc(ref, JSON.parse(JSON.stringify(f)));
+    return ref.id;
+  }
+  async updateFavorite(hid: string, id: string, patch: Partial<Omit<FavoriteDoc, 'id'>>) {
+    await updateDoc(doc(this.db, 'households', hid, 'favorites', id), JSON.parse(JSON.stringify(patch)));
+  }
+  async deleteFavorite(hid: string, id: string) {
+    await deleteDoc(doc(this.db, 'households', hid, 'favorites', id));
   }
   watchPrices(hid: string, cb: (p: KnownPrice[]) => void): Unsub {
     return resilient((onErr) => onSnapshot(collection(this.db, 'households', hid, 'prices'), (s) => cb(s.docs.map((d) => d.data() as KnownPrice)), onErr));

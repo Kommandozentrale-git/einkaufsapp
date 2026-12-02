@@ -16,7 +16,10 @@ export interface OffersState {
 
 const cache = new Map<string, { at: number; file: OfferFile | null }>();
 
-export async function loadOfferFile(plz: string, base = import.meta.env.BASE_URL): Promise<OfferFile | null> {
+/** Alle Versionen teilen sich die Angebotsdaten im Hauptordner. */
+export const APP_ROOT = import.meta.env.BASE_URL.replace(/v\d+\/$/, '');
+
+export async function loadOfferFile(plz: string, base = APP_ROOT): Promise<OfferFile | null> {
   const c = cache.get(plz);
   if (c && Date.now() - c.at < 10 * 60_000) return c.file;
   let file: OfferFile | null = null;

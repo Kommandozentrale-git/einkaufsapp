@@ -1,0 +1,31 @@
+// Baukasten: einzelne Bausteine lassen sich unter „Mehr“ ein- und ausschalten (je Gerät).
+export interface Feature { id: string; name: string; desc: string; status: 'stabil' | 'Versuch'; default: boolean }
+
+export const FEATURES: Feature[] = [
+  { id: 'favoriten', name: 'Favoriten mit Strichcode-Foto', desc: 'Lieblingsprodukte fotografieren, Produkt wird erkannt, Angebote dazu', status: 'stabil', default: true },
+  { id: 'produktwahl', name: 'Produkt & Geschäft wählen', desc: 'Bei jedem Artikel genaue Sorte oder Angebot festlegen, App merkt es sich', status: 'stabil', default: true },
+  { id: 'schnell', name: 'Oft gekauft / Schnell hinzufügen', desc: 'Leiste mit euren häufigsten Artikeln über der Liste (Version 2 und 3)', status: 'stabil', default: true },
+  { id: 'bon', name: 'Kassenbon einlesen', desc: 'Bon fotografieren, Preise werden als eure Normalpreise übernommen', status: 'Versuch', default: true },
+];
+
+const KEY = 'einkaufsapp-features';
+type State = Record<string, boolean>;
+let listeners: (() => void)[] = [];
+
+function read(): State {
+  try { return JSON.parse(localStorage.getItem(KEY) ?? '{}'); } catch { return {}; }
+}
+export function isOn(id: string): boolean {
+  const s = read();
+  return id in s ? !!s[id] : FEATURES.find((f) => f.id === id)?.default ?? true;
+}
+export function setOn(id: string, on: boolean) {
+  const s = read();
+  s[id] = on;
+  try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* egal */ }
+  listeners.forEach((l) => l());
+}
+export function onFeatures(l: () => void) {
+  listeners.push(l);
+  return () => { listeners = listeners.filter((x) => x !== l); };
+}

@@ -36,6 +36,13 @@ service cloud.firestore {
       match /prices/{key} {
         allow read, write: if isMember(hid);
       }
+      // Favoriten: Bild höchstens ca. 200 KB, damit der Haushalt schlank bleibt
+      match /favorites/{favId} {
+        allow read, delete: if isMember(hid);
+        allow create, update: if isMember(hid)
+          && request.resource.data.name is string && request.resource.data.name.size() <= 200
+          && (!('image' in request.resource.data) || request.resource.data.image.size() <= 200000);
+      }
     }
 
     // Einladungscodes: nur einzeln abrufbar, nicht auflistbar

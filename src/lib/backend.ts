@@ -1,6 +1,6 @@
 // Gemeinsame Schnittstelle für Daten und Anmeldung. Firebase im Betrieb, lokaler Speicher für Tests und Vorschau.
 import type { Unit } from './parser';
-import type { Place, KnownPrice } from './savings';
+import type { Place, KnownPrice, ItemPick } from './savings';
 
 export interface User { uid: string; name: string }
 
@@ -13,6 +13,17 @@ export interface Household {
   places: Place[];
   selectedStores: string[];
   maxStores: number;
+  /** Was der Haushalt schon gekauft hat: für Schnellauswahl und Vorschläge. */
+  history: Record<string, HistoryEntry>;
+}
+
+export interface HistoryEntry { name: string; unit: Unit; qty: number; n: number; t: number; pref?: Preference }
+
+/** Was der Haushalt bei diesem Artikel zuletzt genau gewählt hat (Produkt, Geschäft, Sorte). */
+export interface Preference { title?: string; store?: string; chain?: string; note?: string }
+
+export function historyKey(name: string): string {
+  return name.toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss').replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 60) || 'x';
 }
 
 export interface ItemDoc {
@@ -21,6 +32,27 @@ export interface ItemDoc {
   qty: number;
   unit: Unit;
   done: boolean;
+  addedBy: string;
+  createdAt: number;
+  /** Fest gewähltes Produkt und Geschäft; fehlt = günstigstes passendes Angebot */
+  pick?: ItemPick | null;
+  /** Freie Angabe zur Sorte oder Marke, z. B. "jung, am Stück" */
+  note?: string;
+}
+
+/** Lieblingsprodukt des Haushalts, z. B. per Strichcode-Foto angelegt. */
+export interface FavoriteDoc {
+  id: string;
+  name: string;
+  brand?: string;
+  /** Strichcode (EAN), wenn bekannt */
+  code?: string;
+  /** Packungsgröße laut Produktdatenbank, z. B. "1 l" */
+  quantity?: string;
+  /** Kleines Bild: eigenes Foto (verkleinert) oder Bild aus der Produktdatenbank */
+  image?: string;
+  /** Läden, in denen es das Produkt laut Produktdatenbank gibt */
+  stores?: string[];
   addedBy: string;
   createdAt: number;
 }
@@ -46,12 +78,23 @@ export interface Backend {
   updateHousehold(hid: string, patch: Partial<Pick<Household, 'name' | 'places' | 'selectedStores' | 'maxStores'>>): Promise<void>;
 
   watchItems(hid: string, cb: (items: ItemDoc[]) => void): Unsub;
-  addItems(hid: string, uid: string, items: { name: string; qty: number; unit: Unit }[]): Promise<void>;
+  addItems(hid: string, uid: string, items: { name: string; qty: number; unit: Unit; note?: string; pick?: ItemPick | null }[]): Promise<void>;
+  /** Merkt sich die Wahl (Produkt, Geschäft, Sorte) für das nächste Mal. */
+  rememberChoice(hid: string, name: string, pref: Preference | null): Promise<void>;
   updateItem(hid: string, id: string, patch: Partial<Omit<ItemDoc, 'id'>>): Promise<void>;
   deleteItems(hid: string, ids: string[]): Promise<void>;
+  /** Stellt gelöschte Artikel wieder her (Rückgängig). */
+  restoreItems(hid: string, items: ItemDoc[]): Promise<void>;
+  /** Merkt sich hinzugefügte Artikel für die Schnellauswahl. */
+  recordHistory(hid: string, items: { name: string; qty: number; unit: Unit }[]): Promise<void>;
 
   watchPrices(hid: string, cb: (p: KnownPrice[]) => void): Unsub;
   setPrice(hid: string, key: string, p: KnownPrice | null): Promise<void>;
+
+  watchFavorites(hid: string, cb: (f: FavoriteDoc[]) => void): Unsub;
+  addFavorite(hid: string, f: Omit<FavoriteDoc, 'id'>): Promise<string>;
+  updateFavorite(hid: string, id: string, patch: Partial<Omit<FavoriteDoc, 'id'>>): Promise<void>;
+  deleteFavorite(hid: string, id: string): Promise<void>;
 
   /** Meldet Orte und Suchbegriffe an den täglichen Angebotsabruf. */
   requestOffers(plz: string, terms: string[]): Promise<void>;
