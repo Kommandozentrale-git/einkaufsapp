@@ -178,7 +178,7 @@ export function ListTab({ backend, user, household, items, savings, toast, offer
       {featFavDeals && <FavDeals backend={backend} user={user} household={household} items={items} offers={offers} toast={toast} />}
 
       <ul class="items" aria-label="Offene Artikel">
-        {open.map((it) => <ItemRow key={it.id} it={it} backend={backend} hid={household.id} savings={savings} stores={household.selectedStores} soon={soonFor(it)} onPick={featPick ? () => setPickId(it.id) : undefined} />)}
+        {open.map((it) => <ItemRow key={it.id} it={it} backend={backend} hid={household.id} savings={savings} stores={household.selectedStores.length ? household.selectedStores : (savings?.plans[0]?.stores ?? [])} soon={soonFor(it)} onPick={featPick ? () => setPickId(it.id) : undefined} />)}
       </ul>
 
       {done.length > 0 && (

@@ -4,6 +4,7 @@ import { FriendlyError, checkOwnCode, cleanCode } from '../lib/backend';
 import type { KnownPrice } from '../lib/savings';
 import { euro, priceKey } from '../lib/savings';
 import { IconTrash } from './icons';
+import { forgetHousehold } from '../lib/known';
 import { APP_ROOT } from '../lib/offers';
 import { BausteineCard, useFeature } from './bausteine';
 import { ReceiptCard } from './receiptCard';
@@ -188,7 +189,7 @@ export function MoreTab({ backend, user, household, prices, toast }: Props) {
               : <>Du wirst aus dem Haushalt entfernt. Die Liste bleibt für die anderen erhalten.</>}</p>
             <div class="row">
               <button class="btn danger" onClick={async () => {
-                if (confirmLeave === 'leave') await backend.leaveHousehold(user, household.id);
+                if (confirmLeave === 'leave') { await backend.leaveHousehold(user, household.id); forgetHousehold(household.code); }
                 else await backend.signOut();
               }}>{confirmLeave === 'signout' ? 'Abmelden' : 'Verlassen'}</button>
               <button class="btn" onClick={() => setConfirmLeave('')}>Abbrechen</button>

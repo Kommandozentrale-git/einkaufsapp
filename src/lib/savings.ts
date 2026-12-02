@@ -171,10 +171,12 @@ const MASS: Record<string, { base: 'kg' | 'l'; factor: number }> = {
 /** Kosten eines Artikels bei einem Angebot unter Berücksichtigung der Menge. */
 export function costForOffer(item: Pick<Item, 'qty' | 'unit'>, offer: Offer): number {
   const m = MASS[item.unit];
-  if (m && offer.refPrice && offer.refUnit === m.base) {
-    return round2(offer.refPrice * item.qty * m.factor);
-  }
   if (m) {
+    const pk = parsePackSize(offer.packSize);
+    // Theke (Preis je 100 g) oder lose Ware je kg/l: anteilig. Sonst nur ganze Packungen (500 g aus einer 1,2-kg-Packung gibt es nicht).
+    const loose = !pk || pk.base !== m.base || pk.amount <= 0.1 || (pk.amount === 1 && !!offer.refPrice && Math.abs(offer.refPrice - offer.price) < 0.01);
+    if (loose && offer.refPrice && offer.refUnit === m.base) return round2(offer.refPrice * item.qty * m.factor);
+
     // Menge in kg/l, aber nur Packungspreis bekannt: Packungsgröße auswerten
     const pack = parsePackSize(offer.packSize);
     if (pack && pack.base === m.base && pack.amount > 0) {
@@ -249,15 +251,11 @@ export function analyzeItem(item: Item, offers: StoreOffer[], known: Map<string,
   } else {
     // Ersparnis nur gegen den statt-Preis desselben Angebots (bzw. der günstigsten passenden), nie gegen fremde Produkte
     const own = matches.length ? regularCostForOffer(item, matches[0].o) : null;
-    const regular = matches.slice(0, 3).map(({ o }) => regularCostForOffer(item, o)).filter((x): x is number => x !== null);
     if (own !== null) {
       baseline = own;
       baselineSource = 'statt-Preis';
-    } else if (regular.length) {
-      baseline = median(regular);
-      baselineSource = 'statt-Preis';
     } else if (matches.length) {
-      // Kein Normalpreis bekannt: Preis zählt für die Summe, aber keine erfundene Ersparnis
+      // Kein Normalpreis für genau dieses Produkt bekannt: Preis zählt für die Summe, aber keine erfundene Ersparnis
       baseline = matches[0].cost;
       baselineSource = 'Angebotsdurchschnitt';
     }
@@ -275,11 +273,6 @@ export function convertQty(qty: number, from: Unit, to: Unit): number {
   return qty;
 }
 
-function median(xs: number[]): number {
-  const s = [...xs].sort((a, b) => a - b);
-  const mid = Math.floor(s.length / 2);
-  return round2(s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2);
-}
 
 export interface Plan {
   stores: string[];
@@ -307,27 +300,34 @@ function combinations<T>(arr: T[], k: number): T[][] {
   return out;
 }
 
+/** Ersparnis für einen Artikel mit genau diesem Angebot: gegen euren eigenen Normalpreis, sonst gegen den statt-Preis dieses Angebots. */
+export function itemSaving(a: ItemAnalysis, offer: StoreOffer, cost: number): number {
+  if (a.baselineSource === 'eigener Preis' && a.baseline !== null) return round2(Math.max(0, a.baseline - cost));
+  const reg = regularCostForOffer(a.item, offer);
+  return reg === null ? 0 : round2(Math.max(0, reg - cost));
+}
+
 export function evaluatePlan(stores: string[], analyses: ItemAnalysis[]): Plan {
   let total = 0;
   let savings = 0;
   const assignment = new Map<string, string | null>();
   for (const a of analyses) {
-    if (a.baseline === null) { assignment.set(a.item.id, null); continue; }
-    let bestCost = a.baseline;
+    let best: { cost: number; offer: StoreOffer } | null = null;
     let bestStore: string | null = null;
     for (const s of stores) {
       const b = a.bestByStore.get(s);
-      // Bei Gleichstand trotzdem dem Geschäft mit Angebot zuordnen: dort ist der Preis sicher bekannt
-      if (b && (b.cost < bestCost || (bestStore === null && b.cost <= bestCost))) { bestCost = b.cost; bestStore = s; }
+      if (b && (!best || b.cost < best.cost)) { best = b; bestStore = s; }
     }
-    if (bestStore === null) {
+    if (!best || !bestStore) {
       // In diesen Geschäften kein Angebot: nur mit eigenem Preis in die Summe, nie mit geschätztem Normalpreis
       assignment.set(a.item.id, null);
-      if (a.baselineSource === 'eigener Preis') total += a.baseline;
+      if (a.baselineSource === 'eigener Preis' && a.baseline !== null) total += a.baseline;
       continue;
     }
-    total += bestCost;
-    savings += a.baseline - bestCost;
+    // Eigener Normalpreis günstiger als das Angebot: dann zählt der eigene Preis, ohne Ersparnis
+    if (a.baselineSource === 'eigener Preis' && a.baseline !== null && a.baseline < best.cost) { total += a.baseline; assignment.set(a.item.id, null); continue; }
+    total += best.cost;
+    savings += itemSaving(a, best.offer, best.cost);
     assignment.set(a.item.id, bestStore);
   }
   return { stores, total: round2(total), savings: round2(savings), assignment };
@@ -348,7 +348,7 @@ export function computeSavings(
   const usefulness = new Map<string, number>();
   for (const a of analyses) {
     if (a.baseline === null) continue;
-    for (const [s, b] of a.bestByStore) usefulness.set(s, (usefulness.get(s) ?? 0) + Math.max(0, a.baseline - b.cost));
+    for (const [s, b] of a.bestByStore) usefulness.set(s, (usefulness.get(s) ?? 0) + 0.5 + itemSaving(a, b.offer, b.cost));
   }
   const stores = [...usefulness.entries()].sort((a, b) => b[1] - a[1]).map(([s]) => s).slice(0, 14);
 
@@ -358,20 +358,31 @@ export function computeSavings(
   }
   // Pläne, in denen ein Geschäft nichts beiträgt, sind überflüssig
   const useful = plans.filter((p) => p.stores.every((s) => [...p.assignment.values()].includes(s)));
-  // Größte Ersparnis zuerst; bei Gleichstand: mehr Artikel mit Preis, dann günstiger, dann weniger Geschäfte
   const covered = (p: Plan) => [...p.assignment.values()].filter(Boolean).length;
-  useful.sort((a, b) => b.savings - a.savings || covered(b) - covered(a) || a.total - b.total || a.stores.length - b.stores.length);
+  // Möglichst viel von der Liste bekommen, dann am wenigsten bezahlen (statt-Preise nennt nicht jeder Prospekt, daher nicht nach Ersparnis)
+  useful.sort((a, b) => covered(b) - covered(a) || a.total - b.total || b.savings - a.savings || a.stores.length - b.stores.length);
+  // Gleiche Kette in zwei Orten mit gleichem Ergebnis nur einmal zeigen (der erste Ort zählt)
+  const chainOf = new Map(offers.map((o) => [o.store, o.chain]));
+  const seen = new Set<string>();
+  const distinct = useful.filter((p) => {
+    const key = p.stores.map((s) => chainOf.get(s) ?? s).sort().join('+') + '|' + p.total + '|' + p.savings;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
 
   const topItems = analyses
     .filter((a) => a.baseline !== null && a.offers.length)
     .map((a) => {
       const best = [...a.bestByStore.entries()].sort((x, y) => x[1].cost - y[1].cost)[0];
-      return { item: a.item, store: best[0], cost: best[1].cost, offer: best[1].offer, saving: round2((a.baseline ?? 0) - best[1].cost) };
+      // Größte echte Ersparnis dieses Artikels (statt-Preis des jeweiligen Angebots)
+      const top = [...a.bestByStore.entries()].map(([st, b]) => ({ st, b, sv: itemSaving(a, b.offer, b.cost) })).sort((x, y) => y.sv - x.sv)[0];
+      return { item: a.item, store: top ? top.st : best[0], cost: top ? top.b.cost : best[1].cost, offer: top ? top.b.offer : best[1].offer, saving: top ? top.sv : 0 };
     })
     .filter((x) => x.saving > 0)
     .sort((a, b) => b.saving - a.saving);
 
-  return { analyses, plans: useful, unpriced, baselineTotal, topItems, stores };
+  return { analyses, plans: distinct, unpriced, baselineTotal, topItems, stores };
 }
 
 export function storeName(chain: string, place: string): string {
