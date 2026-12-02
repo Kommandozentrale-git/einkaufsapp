@@ -5,6 +5,8 @@ import { APP_ROOT } from '../lib/offers';
 import { parseReceipt, prettyName, readReceiptText, type Receipt } from '../lib/receipt';
 import { euro, priceKey, round2 } from '../lib/savings';
 import { IconCamera } from './icons';
+import { useFeature } from './bausteine';
+import { aiReadReceipt } from '../lib/ai';
 
 interface Row { on: boolean; name: string; price: number; qty: number }
 
@@ -15,6 +17,9 @@ export function ReceiptCard({ backend, household, toast }: { backend: Backend; h
   const [rawText, setRawText] = useState('');
   const [chain, setChain] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);
+  const featAi = useFeature('gemini');
+  const useAi = featAi && !!backend.askGemini;
+  const [how, setHow] = useState('');
 
   const onPhoto = async (e: Event) => {
     const input = e.currentTarget as HTMLInputElement;
@@ -23,8 +28,17 @@ export function ReceiptCard({ backend, household, toast }: { backend: Backend; h
     if (!file) return;
     setBusy('Bon wird gelesen …');
     try {
-      const text = await readReceiptText(file, APP_ROOT, (p) => setBusy(`Bon wird gelesen … ${Math.round(p * 100)} %`));
-      const r = parseReceipt(text);
+      let r: Receipt | null = null;
+      let text = '';
+      if (useAi) {
+        setBusy('KI liest den Bon …');
+        try { r = await aiReadReceipt(backend, file); setHow('Gelesen von Gemini'); } catch { toast('KI gerade nicht erreichbar, Texterkennung auf dem Handy wird genutzt'); }
+      }
+      if (!r) {
+        text = await readReceiptText(file, APP_ROOT, (p) => setBusy(`Bon wird gelesen … ${Math.round(p * 100)} %`));
+        r = parseReceipt(text);
+        setHow('Gelesen auf dem Handy');
+      }
       setRawText(text);
       setRec(r);
       setChain(r.chain ?? '');
@@ -54,6 +68,7 @@ export function ReceiptCard({ backend, household, toast }: { backend: Backend; h
   return (
     <section class="card stack" aria-label="Kassenbon einlesen">
       <h2>Kassenbon einlesen <span class="tag try">Versuch</span></h2>
+      {featAi && !backend.askGemini && <p class="small remembered">KI-Erkennung ist eingeschaltet, geht aber erst, wenn Firebase eingerichtet ist. Bis dahin liest das Handy selbst.</p>}
       <p class="muted small">Fotografiert den Bon. Die Preise werden eure Normalpreise, damit die App genauer rechnet, wie viel ihr spart. Die Erkennung läuft auf dem Handy, nichts wird hochgeladen. Beim ersten Mal lädt sie ca. 11 MB.</p>
       {!rows && (
         <button class="btn primary big-btn" onClick={() => fileRef.current?.click()} disabled={!!busy}>
@@ -68,7 +83,7 @@ export function ReceiptCard({ backend, household, toast }: { backend: Backend; h
           ) : (
             <>
               <label>Geschäft<input value={chain} onInput={(e) => setChain(e.currentTarget.value)} aria-label="Geschäft" placeholder="z. B. Lidl" /></label>
-              <p class="small muted">Bitte prüfen: Namen könnt ihr ändern, Falsches abwählen.</p>
+              <p class="small muted">{how}. Bitte prüfen: Namen könnt ihr ändern, Falsches abwählen.</p>
               <ul class="receipt-rows">
                 {rows.map((r, i) => (
                   <li key={i} class={r.on ? '' : 'off'}>
@@ -81,7 +96,7 @@ export function ReceiptCard({ backend, household, toast }: { backend: Backend; h
               <p class="small muted">Erkannt: {euro(sum)}{rec?.total ? ` · laut Bon ${euro(rec.total)}` : ''}{rec?.total && Math.abs(rec.total - sum) > 0.05 ? ' (nicht alles erkannt)' : ''}</p>
             </>
           )}
-          <details><summary class="small">Erkannter Text</summary><pre class="rawtext">{rawText}</pre></details>
+          {rawText && <details><summary class="small">Erkannter Text</summary><pre class="rawtext">{rawText}</pre></details>}
           <div class="row">
             <button class="btn" onClick={() => { setRows(null); setRec(null); }}>Verwerfen</button>
             {rows.length > 0 && <button class="btn primary grow" onClick={save}>Preise übernehmen</button>}

@@ -96,6 +96,9 @@ export interface Backend {
   updateFavorite(hid: string, id: string, patch: Partial<Omit<FavoriteDoc, 'id'>>): Promise<void>;
   deleteFavorite(hid: string, id: string): Promise<void>;
 
+  /** Optional: Bild mit KI (Gemini über Firebase) auswerten, Antwort als JSON-Text. Nur mit Firebase. */
+  askGemini?(prompt: string, image: Blob): Promise<string>;
+
   /** Meldet Orte und Suchbegriffe an den täglichen Angebotsabruf. */
   requestOffers(plz: string, terms: string[]): Promise<void>;
 }

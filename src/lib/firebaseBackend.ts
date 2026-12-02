@@ -47,10 +47,12 @@ const debug = typeof location !== 'undefined' && location.search.includes('debug
 export class FirebaseBackend implements Backend {
   readonly mode = 'firebase' as const;
   private auth;
+  private app;
   private db;
 
   constructor(config: FirebaseConfig, emulatorHost?: string) {
     const app = initializeApp(config);
+    this.app = app;
     this.auth = getAuth(app);
     this.auth.languageCode = 'de';
     this.db = initializeFirestore(app, {
@@ -208,6 +210,15 @@ export class FirebaseBackend implements Backend {
     const k = historyKey(name);
     await updateDoc(doc(this.db, 'households', hid), { [`history.${k}.name`]: name, [`history.${k}.pref`]: pref ? JSON.parse(JSON.stringify(pref)) : deleteField() } as Record<string, never>).catch(() => undefined);
   }
+  /** KI-Erkennung über Firebase AI Logic (Gemini Developer API, Schlüssel bleibt bei Google). */
+  async askGemini(prompt: string, image: Blob): Promise<string> {
+    const { getAI, getGenerativeModel, GoogleAIBackend } = await import('firebase/ai');
+    const ai = getAI(this.app, { backend: new GoogleAIBackend() });
+    const model = getGenerativeModel(ai, { model: 'gemini-2.5-flash', generationConfig: { responseMimeType: 'application/json', temperature: 0 } });
+    const data = await blobToBase64(image);
+    const res = await model.generateContent([prompt, { inlineData: { data, mimeType: image.type || 'image/jpeg' } }]);
+    return res.response.text();
+  }
   watchFavorites(hid: string, cb: (f: FavoriteDoc[]) => void): Unsub {
     return resilient((onErr) => onSnapshot(collection(this.db, 'households', hid, 'favorites'), (s) => cb(s.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<FavoriteDoc, 'id'>) })).sort((a, b) => b.createdAt - a.createdAt)), onErr));
   }
@@ -235,4 +246,13 @@ export class FirebaseBackend implements Backend {
       plz, terms: arrayUnion(...terms.slice(0, 50)), updatedAt: serverTimestamp(),
     }, { merge: true }).catch(() => undefined);
   }
+}
+
+function blobToBase64(b: Blob): Promise<string> {
+  return new Promise((ok, fail) => {
+    const r = new FileReader();
+    r.onload = () => ok(String(r.result).split(',')[1] ?? '');
+    r.onerror = () => fail(r.error);
+    r.readAsDataURL(b);
+  });
 }
