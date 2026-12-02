@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { Backend, Household, ItemDoc, User } from '../lib/backend';
-import { categorize, categoryOrder, CATEGORIES, STARTER, SUGGEST_WORDS } from '../lib/categories';
+import { categorize, emojiFor, categoryOrder, CATEGORIES, STARTER, SUGGEST_WORDS } from '../lib/categories';
 import { UNITS, formatQty, parseShoppingText, qtyStep, type ParsedItem, type Unit } from '../lib/parser';
 import type { SavingsResult } from '../lib/savings';
 import { euro, evaluatePlan, round2 } from '../lib/savings';
@@ -269,7 +269,7 @@ function QuickChips({ household, openNames, onAdd }: { household: Household; ope
       <div class="quick-row">
         {chips.map((p) => (
           <button key={p.name} class="qchip" onClick={() => onAdd(p)} aria-label={`${p.name} hinzufügen`}>
-            <span aria-hidden="true">{categorize(p.name).emoji}</span> {p.name}
+            <span aria-hidden="true">{emojiFor(p.name)}</span> {p.name}
           </button>
         ))}
       </div>
@@ -332,12 +332,11 @@ function ItemRow({ it, backend, hid, best, onToggle, onRemove, who }: {
 }
 
 function Tile({ it, best, onToggle, onEdit }: { it: ItemDoc; best: Best; onToggle: (i: ItemDoc) => void; onEdit: () => void }) {
-  const c = categorize(it.name);
   const showQty = it.qty !== 1 || it.unit !== 'Stk';
   return (
     <li class={`tile ${it.done ? 'is-done' : ''} ${best ? 'has-offer' : ''}`} data-testid="item">
       <button class="tile-main" onClick={() => onToggle(it)} aria-label={it.done ? `${it.name} wieder offen` : `${it.name} abhaken`}>
-        <span class="tile-emoji" aria-hidden="true">{c.emoji}</span>
+        <span class="tile-emoji" aria-hidden="true">{emojiFor(it.name)}</span>
         <span class="item-name">{it.name}</span>
         <span class="tile-qty" data-testid="qty" aria-hidden={!showQty}>{showQty ? formatQty(it.qty, it.unit) : ''}</span>
         {best && !it.done && <span class={`tile-price ${best[1].offer.coupon ? 'coupon' : ''}`}>{euro(best[1].cost)}</span>}
@@ -361,7 +360,7 @@ function EditSheet({ it, backend, hid, onClose, onRemove }: { it: ItemDoc; backe
     <div class="sheet-backdrop" onClick={(e) => { if (e.target === e.currentTarget) close(); }}>
       <div class="sheet" role="dialog" aria-modal="true" aria-label={`${it.name} bearbeiten`}>
         <div class="row between">
-          <span class="tile-emoji" aria-hidden="true">{categorize(it.name).emoji}</span>
+          <span class="tile-emoji" aria-hidden="true">{emojiFor(it.name)}</span>
           <button class="iconbtn ghost" aria-label="Schließen" onClick={close}><IconClose /></button>
         </div>
         <label>Name<input value={name} onInput={(e) => setName(e.currentTarget.value)} aria-label="Name ändern" /></label>

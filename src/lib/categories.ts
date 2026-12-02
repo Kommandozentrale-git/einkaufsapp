@@ -89,3 +89,29 @@ export const SUGGEST_WORDS: string[] = [
     'Zahnpasta', 'Shampoo', 'Duschgel', 'Deo', 'Küchenrolle', 'Taschentücher', 'Spülmittel', 'Waschmittel', 'Spülmaschinentabs', 'Müllbeutel', 'Backpapier', 'Katzenfutter', 'Hundefutter',
   ]),
 ];
+
+// Passendes Bild für einzelne Artikel (sonst das Bild der Warengruppe)
+const ITEM_EMOJI: [string, string][] = ([
+  ['milch', '🥛'], ['hafermilch', '🥛'], ['butter', '🧈'], ['erdnussbutter', '🥜'], ['kaese', '🧀'], ['frischkaese', '🧀'], ['joghurt', '🥛'], ['sahne', '🥛'],
+  ['ei', '🥚'], ['eier', '🥚'], ['brot', '🍞'], ['toast', '🍞'], ['broetchen', '🥐'], ['croissant', '🥐'], ['brezel', '🥨'], ['breze', '🥨'], ['baguette', '🥖'], ['kuchen', '🍰'],
+  ['banane', '🍌'], ['apfel', '🍎'], ['aepfel', '🍎'], ['birne', '🍐'], ['orange', '🍊'], ['mandarine', '🍊'], ['clementine', '🍊'], ['zitrone', '🍋'], ['limette', '🍋'], ['traube', '🍇'], ['erdbeere', '🍓'], ['kirsche', '🍒'], ['pfirsich', '🍑'], ['kiwi', '🥝'], ['mango', '🥭'], ['ananas', '🍍'], ['melone', '🍉'], ['beere', '🫐'],
+  ['tomate', '🍅'], ['gurke', '🥒'], ['paprika', '🫑'], ['zwiebel', '🧅'], ['knoblauch', '🧄'], ['karotte', '🥕'], ['moehre', '🥕'], ['salat', '🥬'], ['spinat', '🥬'], ['brokkoli', '🥦'], ['kartoffel', '🥔'], ['avocado', '🥑'], ['mais', '🌽'], ['pilz', '🍄'], ['champignon', '🍄'], ['aubergine', '🍆'],
+  ['hackfleisch', '🥩'], ['steak', '🥩'], ['schnitzel', '🥩'], ['haehnchen', '🍗'], ['huhn', '🍗'], ['pute', '🍗'], ['wurst', '🌭'], ['wuerstchen', '🌭'], ['speck', '🥓'], ['schinken', '🥓'], ['fisch', '🐟'], ['lachs', '🐟'], ['thunfisch', '🐟'], ['garnele', '🦐'],
+  ['nudel', '🍝'], ['nudeln', '🍝'], ['spaghetti', '🍝'], ['reis', '🍚'], ['mehl', '🌾'], ['zucker', '🍬'], ['salz', '🧂'], ['honig', '🍯'], ['marmelade', '🍓'], ['nutella', '🍫'],
+  ['schokolade', '🍫'], ['keks', '🍪'], ['kekse', '🍪'], ['chips', '🥔'], ['popcorn', '🍿'], ['bonbon', '🍬'], ['gummibaer', '🍬'], ['nuss', '🥜'], ['nuesse', '🥜'],
+  ['kaffee', '☕'], ['tee', '🍵'], ['kakao', '☕'], ['wasser', '💧'], ['saft', '🧃'], ['bier', '🍺'], ['wein', '🍷'], ['sekt', '🍾'], ['cola', '🥤'], ['limo', '🥤'],
+  ['pizza', '🍕'], ['pommes', '🍟'], ['eis', '🍦'],
+  ['klopapier', '🧻'], ['toilettenpapier', '🧻'], ['kuechenrolle', '🧻'], ['taschentuecher', '🤧'], ['seife', '🧼'], ['zahnpasta', '🪥'], ['zahnbuerste', '🪥'], ['schwamm', '🧽'], ['kerze', '🕯️'], ['batterie', '🔋'], ['windel', '👶'],
+  ['katzenfutter', '🐱'], ['katzenstreu', '🐱'], ['hundefutter', '🐶'],
+] as [string, string][]).sort((a, b) => b[0].length - a[0].length);
+
+export function emojiFor(name: string): string {
+  const n = normalize(name);
+  const last = n.split(' ').pop() ?? '';
+  for (const [w, e] of ITEM_EMOJI) if (n === w || last === w) return e;
+  for (const [w, e] of ITEM_EMOJI) {
+    if (w.length < 3) continue;
+    if ([w, w + 'n', w + 's', w + 'e', w + 'en'].some((f) => last.endsWith(f))) return e;
+  }
+  return categorize(name).emoji;
+}

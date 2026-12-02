@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { categorize, categoryOrder, SUGGEST_WORDS } from '../../src/lib/categories';
+import { categorize, categoryOrder, emojiFor, SUGGEST_WORDS } from '../../src/lib/categories';
 
 const cat = (n: string) => categorize(n).id;
 
@@ -32,5 +32,20 @@ describe('Warengruppen', () => {
     expect(new Set(SUGGEST_WORDS).size).toBe(SUGGEST_WORDS.length);
     const unbekannt = SUGGEST_WORDS.filter((w) => cat(w) === 'sonst');
     expect(unbekannt).toEqual([]);
+  });
+});
+
+describe('Bilder je Artikel', () => {
+  it('passende Bilder statt nur Warengruppe', () => {
+    expect(emojiFor('Milch')).toBe('🥛');
+    expect(emojiFor('Butter')).toBe('🧈');
+    expect(emojiFor('Bananen')).toBe('🍌');
+    expect(emojiFor('Äpfel')).toBe('🍎');
+    expect(emojiFor('Bio Eier')).toBe('🥚');
+    expect(emojiFor('Basmatireis')).toBe('🍚');
+    expect(emojiFor('Vanilleeis')).toBe('🍦');
+    expect(emojiFor('Mineralwasser')).toBe('💧');
+    expect(emojiFor('Erdnussbutter')).toBe('🥜');
+    expect(emojiFor('Spülmittel')).toBe('🧻');
   });
 });
