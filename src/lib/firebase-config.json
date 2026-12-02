@@ -1,1 +1,8 @@
-null
+{
+  "apiKey": "AIzaSyAq5tai32chpCD6OVyC84E4gBZp5QoxDHM",
+  "authDomain": "einkaufsapp-861fb.firebaseapp.com",
+  "projectId": "einkaufsapp-861fb",
+  "storageBucket": "einkaufsapp-861fb.firebasestorage.app",
+  "messagingSenderId": "736397721990",
+  "appId": "1:736397721990:web:b775708ff1a8abfc5a6c07"
+}

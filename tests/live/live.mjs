@@ -28,7 +28,8 @@ for (const device of ['iPhone 13', 'Pixel 7']) {
   const tag = `[${v} ${device}]`;
 
   await step(`${tag} Seite lädt über HTTPS`, async () => {
-    const res = await page.goto(URL_);
+    // Funktionsprüfung im Vorschau-Modus (?lokal), damit keine Testdaten in eurem Firebase landen
+    const res = await page.goto(URL_ + '?lokal');
     assert.equal(res.status(), 200);
     await page.getByRole('heading', { name: 'Einkauf' }).waitFor();
   });

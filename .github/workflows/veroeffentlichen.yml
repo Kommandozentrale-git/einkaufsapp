@@ -75,3 +75,6 @@ jobs:
         run: npm i --no-save playwright@1.49.1 && npx playwright install --with-deps chromium
       - name: Alle veröffentlichten Versionen auf iPhone und Android (simuliert) testen
         run: sleep 30 && node tests/live/live.mjs
+      - name: Echter Abgleich über Firebase (nur nach Änderungen am Code, nicht bei jedem Angebots-Lauf)
+        if: github.event_name == 'push'
+        run: node tests/live/firebase.mjs
