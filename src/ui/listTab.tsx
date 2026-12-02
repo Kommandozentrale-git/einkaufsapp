@@ -9,7 +9,10 @@ import { useFeature } from './bausteine';
 import { applyPrefs } from '../lib/prefs';
 import { normalize } from '../lib/savings';
 import { euro, evaluatePlan, round2 } from '../lib/savings';
-import { listen, speechSupported, type Listening } from '../lib/speech';
+import { isIOS, listen, micDenied, preferKeyboard, rememberSpeechFailed, type Listening } from '../lib/speech';
+import { DictateHint } from './dictate';
+import { VarietyChips } from './varieties';
+import { defaultPack, varietiesFor } from '../lib/varieties';
 import { IconCheck, IconMic, IconMinus, IconPlus, IconSend, IconTag, IconTrash, IconClose } from './icons';
 
 export type Variant = 'v2' | 'v3';
@@ -37,6 +40,13 @@ export function ListTab({ backend, user, household, items, savings, toast, varia
   const [showDone, setShowDone] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
   const [pickId, setPickId] = useState<string | null>(null);
+  const [dictating, setDictating] = useState('');
+  const [suggest, setSuggestRaw] = useState('');
+  // Sofort anzeigen, was angetippt wurde (auch bei schnellem Tippen, bevor die Liste zurückmeldet)
+  const [barNote, setBarNote] = useState<string | null>(null);
+  const setSuggest = (n: string) => { setSuggestRaw(n); setBarNote(null); };
+  const [micBlocked, setMicBlocked] = useState(false);
+  const featSorts = useFeature('sorten');
   const featPick = useFeature('produktwahl');
   const featQuick = useFeature('schnell');
   const recRef = useRef<Listening | null>(null);
@@ -70,12 +80,19 @@ export function ListTab({ backend, user, household, items, savings, toast, varia
         // Bereits abgehakt? Dann wieder auf die Liste holen statt doppelt anzulegen
         const old = done.find((i) => i.name.toLowerCase() === p.name.toLowerCase());
         if (old) await backend.updateItem(household.id, old.id, { done: false, qty: p.qty, unit: p.unit });
-        else fresh.push(p);
+        else {
+          // "Eier" ohne Menge: gleich eine ganze Packung
+          const pack = featSorts ? defaultPack(p.name, p.qty, p.unit) : null;
+          fresh.push(pack ? { ...p, ...pack } : p);
+        }
       }
     }
     // Gelernt: was ihr bei diesem Artikel zuletzt genau gewählt habt, wieder übernehmen
     const withPrefs = applyPrefs(fresh, household, offers);
     if (fresh.length) await backend.addItems(household.id, user.uid, withPrefs);
+    // Vorschlag: welche Sorte/Marke? (nur bei einem neuen Artikel ohne gemerkte Wahl)
+    const one = withPrefs.length === 1 && parsed.length === 1 ? withPrefs[0] : null;
+    setSuggest(featSorts && one && !one.note && !one.pick && varietiesFor(one.name) ? one.name : '');
     backend.recordHistory(household.id, parsed);
     toast(parsed.length === 1 && already ? `${parsed[0].name} steht schon auf der Liste` : parsed.length === 1 ? `${parsed[0].name} hinzugefügt` : `${parsed.length} Artikel hinzugefügt`);
   };
@@ -89,19 +106,31 @@ export function ListTab({ backend, user, household, items, savings, toast, varia
 
   const mic = () => {
     if (listening) { recRef.current?.stop(); return; }
-    if (!speechSupported()) {
-      inputRef.current?.focus();
-      toast('Tippe auf das Mikrofon deiner Tastatur und sprich los.');
-      return;
-    }
+    // Diktieren über die Tastatur: sofort im selben Tipp, damit sich die Tastatur öffnet
+    if (preferKeyboard()) { vibrate(20); setDictating('Jetzt sprechen'); inputRef.current?.focus(); return; }
     vibrate(20);
     setLive('');
+    let blocked = false;
+    const fallback = () => { if (blocked) return; setDictating('Bitte über die Tastatur sprechen'); inputRef.current?.focus(); };
+    // Gesperrtes Mikrofon: erklären, wie man es freigibt (statt stumm zu bleiben)
+    micDenied().then((d) => { if (d) { blocked = true; setMicBlocked(true); setDictating('Mikrofon ist nicht freigegeben'); recRef.current?.stop(); } });
     const r = listen({
       onText: (t) => setLive(t),
       onEnd: (t) => { setListening(false); setLive(''); recRef.current = null; if (t.trim()) add(parseShoppingText(t)); },
-      onError: (m) => { setListening(false); setLive(''); toast(m); },
+      onNothing: () => {
+        setListening(false); setLive(''); recRef.current = null;
+        // Auf dem iPhone bleibt die Browser-Spracherkennung oft stumm: ab jetzt direkt die Tastatur nutzen
+        if (isIOS() && !blocked) rememberSpeechFailed();
+        fallback();
+      },
+      onError: (m, code) => {
+        setListening(false); setLive(''); recRef.current = null;
+        if (code === 'not-allowed' || code === 'audio-capture') { blocked = true; setMicBlocked(true); setDictating(code === 'audio-capture' ? 'Kein Mikrofon gefunden' : 'Mikrofon ist nicht freigegeben'); inputRef.current?.focus(); }
+        else if (code === 'service-not-allowed' || code === 'network') { if (isIOS()) rememberSpeechFailed(); fallback(); }
+        else toast(m);
+      },
     });
-    if (!r) { inputRef.current?.focus(); toast('Tippe auf das Mikrofon deiner Tastatur und sprich los.'); return; }
+    if (!r) { fallback(); return; }
     recRef.current = r;
     setListening(true);
   };
@@ -166,7 +195,23 @@ export function ListTab({ backend, user, household, items, savings, toast, varia
         </button>
       )}
 
-      <AddBar inputRef={inputRef} text={text} setText={setText} onSubmit={submit} household={household} openNames={open.map((i) => i.name.toLowerCase())} />
+      <AddBar inputRef={inputRef} text={text} setText={setText} onSubmit={(e: Event) => { setDictating(''); submit(e); }} household={household} openNames={open.map((i) => i.name.toLowerCase())} />
+      {dictating && <DictateHint text={text} note={dictating} blocked={micBlocked} onClose={() => { setDictating(''); setMicBlocked(false); }} />}
+      {suggest && (() => {
+        const it = open.find((i) => i.name.toLowerCase() === suggest.toLowerCase());
+        const v = varietiesFor(suggest);
+        if (!it || !v) return null;
+        const setNote = (n: string) => { setBarNote(n); backend.updateItem(household.id, it.id, { note: n }); backend.rememberChoice(household.id, it.name, n ? { note: n } : null); };
+        return (
+          <div class="suggest-bar" data-testid="suggest">
+            <div class="row between">
+              <strong>{it.name}: welche Sorte?</strong>
+              <button class="link" onClick={() => setSuggest('')} aria-label="Vorschlag schließen">Fertig</button>
+            </div>
+            <VarietyChips v={v} note={barNote ?? it.note ?? ''} onNote={setNote} qty={it.qty} unit={it.unit} onPack={(q, u) => backend.updateItem(household.id, it.id, { qty: q, unit: u })} />
+          </div>
+        );
+      })()}
 
       {featQuick && <QuickChips household={household} openNames={new Set(open.map((i) => i.name.toLowerCase()))} onAdd={(p) => add([p])} />}
 

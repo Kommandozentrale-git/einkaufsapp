@@ -8,6 +8,7 @@ import { loadOffers, type OffersState } from './lib/offers';
 import type { KnownPrice } from './lib/savings';
 import { computeSavings, priceKey } from './lib/savings';
 import { WelcomeScreen } from './ui/auth';
+import { rememberHousehold } from './lib/known';
 import { IconList, IconMore, IconPiggy, IconRoute, IconStar } from './ui/icons';
 import { ListTab, type Variant } from './ui/listTab';
 import { FavoritesTab } from './ui/favoritesTab';
@@ -89,6 +90,8 @@ function App() {
     const c = backend.watchPrices(hid, setPrices);
     return () => { a(); b(); c(); };
   }, [backend, hid]);
+  // Haushalt auf diesem Gerät merken, damit man nach Abmelden oder Versionswechsel mit einem Tipp zurückkommt
+  useEffect(() => { if (household?.code) rememberHousehold(household.code, household.name); }, [household?.code, household?.name]);
   useEffect(() => { history.replaceState(null, '', `${location.pathname}${location.search}#${tab}`); window.scrollTo(0, 0); }, [tab]);
 
   // Angebote laden, wenn sich die Orte ändern, und regelmäßig auffrischen

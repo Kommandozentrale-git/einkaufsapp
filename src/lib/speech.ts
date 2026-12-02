@@ -14,10 +14,27 @@ export function speechSupported(): boolean {
 
 export interface Listening { stop(): void }
 
+const FAIL_KEY = 'einkaufsapp-sprache-tastatur';
+export const isIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const standalone = () => (navigator as unknown as { standalone?: boolean }).standalone === true || matchMedia('(display-mode: standalone)').matches;
+
+/** Auf dem iPhone als Homebildschirm-App liefert die Spracherkennung des Browsers oft nichts.
+ *  Dort (und nachdem sie einmal stumm geblieben ist) nutzen wir das Diktieren der Tastatur. */
+export function preferKeyboard(): boolean {
+  if (!speechSupported()) return true;
+  try { if (localStorage.getItem(FAIL_KEY) === '1') return true; } catch { /* egal */ }
+  return isIOS() && standalone();
+}
+export function rememberSpeechFailed() {
+  try { localStorage.setItem(FAIL_KEY, '1'); } catch { /* egal */ }
+}
+
 export function listen(handlers: {
   onText: (text: string, final: boolean) => void;
   onEnd: (finalText: string) => void;
-  onError: (message: string) => void;
+  onError: (message: string, code: string) => void;
+  /** Ende ohne ein einziges erkanntes Wort (z. B. iPhone-Homebildschirm-App) */
+  onNothing?: () => void;
 }): Listening | null {
   const w = window as unknown as Record<string, new () => Rec>;
   const Ctor = w.SpeechRecognition || w.webkitSpeechRecognition;
@@ -25,16 +42,20 @@ export function listen(handlers: {
   const rec = new Ctor();
   rec.lang = 'de-DE';
   rec.interimResults = true;
-  rec.continuous = true;
+  // iOS kommt mit Daueraufnahme schlecht zurecht
+  rec.continuous = !isIOS();
   rec.maxAlternatives = 1;
   let finalText = '';
   let interim = '';
+  let heard = false;
   let silenceTimer: ReturnType<typeof setTimeout> | undefined;
+  // Vor dem ersten Wort großzügig warten, danach nach 2,5 s Pause beenden
   const resetSilence = () => {
     clearTimeout(silenceTimer);
-    silenceTimer = setTimeout(() => rec.stop(), 2500);
+    silenceTimer = setTimeout(() => rec.stop(), heard ? 2500 : 8000);
   };
   rec.onresult = (e) => {
+    heard = true;
     interim = '';
     for (let i = e.resultIndex; i < e.results.length; i++) {
       const r = e.results[i];
@@ -53,12 +74,15 @@ export function listen(handlers: {
       'network': 'Für die Spracheingabe wird Internet gebraucht.',
       'audio-capture': 'Kein Mikrofon gefunden.',
     };
-    if (e.error !== 'aborted') handlers.onError(map[e.error] ?? 'Spracheingabe hat nicht geklappt.');
+    errored = true;
+    if (e.error !== 'aborted') handlers.onError(map[e.error] ?? 'Spracheingabe hat nicht geklappt.', e.error);
   };
+  let errored = false;
   rec.onend = () => {
     clearTimeout(silenceTimer);
     const text = [finalText, interim.trim()].filter(Boolean).join(', ');
-    handlers.onEnd(text);
+    if (!heard && !errored && handlers.onNothing) handlers.onNothing();
+    else handlers.onEnd(text);
   };
   try {
     rec.start();
@@ -67,4 +91,20 @@ export function listen(handlers: {
     return null;
   }
   return { stop: () => rec.stop() };
+}
+
+/** Ist das Mikrofon für die Seite gesperrt? (nicht jeder Browser kann das beantworten) */
+export async function micDenied(): Promise<boolean> {
+  try {
+    const p = await (navigator.permissions as Permissions | undefined)?.query({ name: 'microphone' as PermissionName });
+    return p?.state === 'denied';
+  } catch { return false; }
+}
+
+/** Schritte, um das Mikrofon freizugeben, passend zum Gerät. */
+export function micHelp(): string[] {
+  const app = standalone();
+  if (isIOS()) return ['iPhone-Einstellungen öffnen', '„Apps“ → „Safari“ → „Mikrofon“ → „Erlauben“ wählen', 'Diese App ganz schließen und neu öffnen'];
+  if (app) return ['Lange auf das Symbol der Einkaufs-App drücken → „App-Info“ (ⓘ)', '„Berechtigungen“ → „Mikrofon“ → „Zulassen“', 'App neu öffnen und noch einmal aufs Mikrofon tippen'];
+  return ['Oben links neben der Adresse auf das Symbol (Schloss oder Regler) tippen', '„Berechtigungen“ bzw. „Mikrofon“ → „Zulassen“', 'Seite neu laden und noch einmal aufs Mikrofon tippen'];
 }

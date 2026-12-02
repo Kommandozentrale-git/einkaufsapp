@@ -46,7 +46,7 @@ await step('Version 1 (iPhone): Haushalt anlegen ohne E-Mail', async () => {
 
 await step('Version 2 (Android): mit Haushaltscode beitreten und Liste sehen', async () => {
   await anna.getByLabel('Dein Name').fill('Test2');
-  await anna.getByRole('tab', { name: 'Mit Code beitreten' }).click();
+  await anna.getByRole('tab', { name: 'Ich habe schon einen Haushalt' }).click();
   await anna.getByLabel('Haushaltscode').fill(code);
   await anna.getByRole('button', { name: 'Beitreten' }).click();
   await name(anna, MILCH).waitFor({ timeout: 30000 });
@@ -65,7 +65,7 @@ await step('Abgleich in beide Richtungen (live)', async () => {
 const v3 = await phone('iPhone 13', 'v3/');
 await step('Version 3: drittes Handy tritt bei und sieht alles', async () => {
   await v3.getByLabel('Dein Name').fill('Test3');
-  await v3.getByRole('tab', { name: 'Mit Code beitreten' }).click();
+  await v3.getByRole('tab', { name: 'Ich habe schon einen Haushalt' }).click();
   await v3.getByLabel('Haushaltscode').fill(code);
   await v3.getByRole('button', { name: 'Beitreten' }).click();
   for (const n of [MILCH, SAFT, BROT]) await name(v3, n).waitFor({ timeout: 30000 });
@@ -83,7 +83,7 @@ await step('Fremder Haushalt sieht nichts von euch', async () => {
 await step('Falscher Code wird abgelehnt', async () => {
   const f = await phone('Pixel 7', 'v2/');
   await f.getByLabel('Dein Name').fill('Falsch');
-  await f.getByRole('tab', { name: 'Mit Code beitreten' }).click();
+  await f.getByRole('tab', { name: 'Ich habe schon einen Haushalt' }).click();
   await f.getByLabel('Haushaltscode').fill('FALSCH99');
   await f.getByRole('button', { name: 'Beitreten' }).click();
   await f.getByRole('alert').waitFor();

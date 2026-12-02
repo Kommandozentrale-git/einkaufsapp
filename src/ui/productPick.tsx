@@ -4,11 +4,16 @@ import type { Backend, ItemDoc, Preference } from '../lib/backend';
 import type { StoreOffer } from '../lib/savings';
 import { costForOffer, euro, normalize, offerMatchesItem } from '../lib/savings';
 import { IconClose } from './icons';
+import { VarietyChips } from './varieties';
+import { varietiesFor } from '../lib/varieties';
+import { useFeature } from './bausteine';
 
 export function ProductSheet({ it, offers, backend, hid, onClose, pref }: { it: ItemDoc; offers: StoreOffer[]; backend: Backend; hid: string; onClose: () => void; pref?: Preference }) {
   const [store, setStore] = useState('');
   const [q, setQ] = useState('');
   const [note, setNote] = useState(it.note ?? '');
+  const featSorts = useFeature('sorten');
+  const v = featSorts ? varietiesFor(it.name) : null;
   const matches = useMemo(
     () => offers.filter((o) => offerMatchesItem(o, it.name)).map((o) => ({ o, cost: costForOffer(it, o) })).sort((a, b) => a.cost - b.cost),
     [offers, it.name, it.qty, it.unit],
@@ -45,6 +50,7 @@ export function ProductSheet({ it, offers, backend, hid, onClose, pref }: { it: 
         <label>Sorte oder Marke (optional)
           <input value={note} onInput={(e) => setNote(e.currentTarget.value)} placeholder="z. B. jung, am Stück" aria-label="Sorte oder Marke" />
         </label>
+        {v && <VarietyChips v={v} note={note} onNote={setNote} qty={it.qty} unit={it.unit} onPack={(q, u) => backend.updateItem(hid, it.id, { qty: q, unit: u })} />}
         {pref?.title && !it.pick && (
           <p class="small remembered">Letztes Mal: <strong>{pref.title}</strong>{pref.store ? ` bei ${pref.store}` : ''}</p>
         )}

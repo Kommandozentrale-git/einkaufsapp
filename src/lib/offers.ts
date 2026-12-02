@@ -1,6 +1,7 @@
 // Lädt die täglich vorbereiteten Angebotsdateien je Postleitzahl.
 import type { Offer, Place, StoreOffer } from './savings';
-import { isOfferValid, storeName } from './savings';
+import { isOfferValid } from './savings';
+import { placeOffers, type StoresFile } from './stores';
 
 export interface OfferFile {
   plz: string;
@@ -33,9 +34,25 @@ export async function loadOfferFile(plz: string, base = APP_ROOT): Promise<Offer
   return file;
 }
 
+const storeCache = new Map<string, { at: number; file: StoresFile | null }>();
+export async function loadStoresFile(plz: string, base = APP_ROOT): Promise<StoresFile | null> {
+  const c = storeCache.get(plz);
+  if (c && Date.now() - c.at < 60 * 60_000) return c.file;
+  let file: StoresFile | null = null;
+  try {
+    const res = await fetch(`${base}data/stores/${plz}.json`, { cache: 'no-cache' });
+    if (res.ok) file = (await res.json()) as StoresFile;
+  } catch {
+    file = c?.file ?? null;
+  }
+  storeCache.set(plz, { at: Date.now(), file });
+  return file;
+}
+
 export async function loadOffers(places: Place[]): Promise<OffersState> {
   const active = places.filter((p) => p.active);
-  const files = await Promise.all(active.map((p) => loadOfferFile(p.plz)));
+  const [files, storeFiles] = await Promise.all([Promise.all(active.map((p) => loadOfferFile(p.plz))), Promise.all(active.map((p) => loadStoresFile(p.plz)))]);
+  const seen = new Set<string>();
   const offers: StoreOffer[] = [];
   const missing: Place[] = [];
   let updatedAt: string | null = null;
@@ -43,12 +60,9 @@ export async function loadOffers(places: Place[]): Promise<OffersState> {
     const f = files[i];
     if (!f) { missing.push(p); return; }
     if (!updatedAt || f.updatedAt < updatedAt) updatedAt = f.updatedAt;
-    for (const o of f.offers) {
-      if (!isOfferValid(o)) continue;
-      offers.push({ ...o, place: p.name, store: storeName(o.chain, p.name) });
-    }
+    offers.push(...placeOffers(f.offers.filter((o) => isOfferValid(o)), p, storeFiles[i], seen));
   });
   return { offers, missing, updatedAt };
 }
 
-export function clearOfferCache() { cache.clear(); }
+export function clearOfferCache() { cache.clear(); storeCache.clear(); }

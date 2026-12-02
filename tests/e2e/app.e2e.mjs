@@ -54,6 +54,7 @@ async function newPhone(device, ctxOpts = {}) {
     const f = path.join(dir, '..', '..', 'public', 'ocr', path.basename(new URL(route.request().url()).pathname));
     if (fs.existsSync(f)) route.fulfill({ path: f, contentType: f.endsWith('.js') ? 'text/javascript' : 'application/octet-stream' }); else route.fulfill({ status: 404, body: '' });
   });
+  await ctx.route('**/data/stores/*.json', (route) => route.fulfill({ status: 404, body: '' })); // Geschäfte je Ort: eigene Unit-Tests
   await ctx.route('**/data/offers/*.json', (route) => {
     const f = path.join(fixtures, path.basename(new URL(route.request().url()).pathname));
     if (fs.existsSync(f)) route.fulfill({ path: f, contentType: 'application/json' }); else route.fulfill({ status: 404, body: '' });
@@ -377,6 +378,79 @@ await step('Bausteine: Favoriten aus- und wieder einschalten', async () => {
   await page.getByRole('button', { name: /^Favoriten/ }).waitFor();
 });
 
+await step('Sortenvorschlag: Toast, Wasser mit Marke, Eier als ganze Packung', async () => {
+  await page.getByRole('button', { name: /^Liste/ }).click();
+  await page.getByLabel('Artikel hinzufügen').fill('Toast');
+  await page.keyboard.press('Enter');
+  const bar = page.getByTestId('suggest');
+  await bar.getByText('Toast: welche Sorte?').waitFor();
+  await bar.getByRole('button', { name: 'Sandwichtoast' }).click();
+  await noteOf(page, 'Toast').filter({ hasText: 'Sandwichtoast' }).waitFor();
+  await bar.getByRole('button', { name: 'Vollkorntoast' }).click();
+  await noteOf(page, 'Toast').filter({ hasText: /^Vollkorntoast$/ }).waitFor();
+  await page.getByLabel('Artikel hinzufügen').fill('Wasser');
+  await page.keyboard.press('Enter');
+  await bar.getByText('Wasser: welche Sorte?').waitFor();
+  await bar.getByRole('button', { name: 'medium' }).click();
+  await bar.getByRole('button', { name: 'Gerolsteiner' }).click();
+  await noteOf(page, 'Wasser').filter({ hasText: 'medium, Gerolsteiner' }).waitFor();
+  await bar.getByRole('button', { name: /1 Kasten/ }).click();
+  await bar.getByRole('button', { name: /1 Kasten/, pressed: true }).waitFor();
+  await page.waitForTimeout(300);
+  await shot(page, '09-sorten');
+  await bar.getByRole('button', { name: 'Vorschlag schließen' }).click();
+  await bar.waitFor({ state: 'detached' });
+  await page.getByLabel('Artikel hinzufügen').fill('Eier');
+  await page.keyboard.press('Enter');
+  await waitQty(page, 'Eier', '10');
+  // gemerkt: nächstes Mal kommt die Sorte gleich mit
+  await removeItem(page, 'Toast');
+  await itemName(page, 'Toast').waitFor({ state: 'detached' });
+  await page.getByLabel('Artikel hinzufügen').fill('Toast');
+  await page.keyboard.press('Enter');
+  await noteOf(page, 'Toast').filter({ hasText: 'Vollkorntoast' }).waitFor();
+  await page.waitForTimeout(300);
+  if (await page.getByTestId('suggest').count()) throw new Error('Vorschlag offen: ' + await page.getByTestId('suggest').innerText());
+  // auch beim Produkt wählen
+  const dlg = await openPicker(page, 'Toast');
+  await dlg.getByRole('button', { name: 'Buttertoast' }).click();
+  assert.equal(await dlg.getByLabel('Sorte oder Marke').inputValue(), 'Buttertoast');
+  await dlg.getByRole('button', { name: 'Fertig' }).click();
+  await noteOf(page, 'Toast').filter({ hasText: 'Buttertoast' }).waitFor();
+  for (const n of ['Toast', 'Wasser', 'Eier']) { await removeItem(page, n); await itemName(page, n).waitFor({ state: 'detached' }); }
+});
+
+await step('Sprache bleibt stumm: Ausweg über Tastatur-Diktat, wird gemerkt', async () => {
+  // Spracherkennung nachstellen, die wie auf dem iPhone startet, aber nichts liefert
+  await page.evaluate(() => {
+    window.SpeechRecognition = window.webkitSpeechRecognition = class { start() { setTimeout(() => this.onend?.(), 300); } stop() { this.onend?.(); } abort() {} };
+  });
+  await page.getByRole('button', { name: 'Per Sprache hinzufügen' }).click();
+  await page.getByText('🎤 Bitte über die Tastatur sprechen').waitFor();
+  assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Artikel hinzufügen');
+  await page.keyboard.type('zwei Liter Milch und zehn Eier');
+  await page.locator('.dictate .chip').filter({ hasText: '10 Stk Eier' }).waitFor();
+  await page.waitForTimeout(200);
+  await shot(page, '10-diktat');
+  await page.keyboard.press('Enter');
+  await waitQty(page, 'Eier', '10');
+  assert.equal(await page.locator('.dictate').count(), 0);
+  // beim nächsten Mal gleich die Tastatur
+  await page.getByRole('button', { name: 'Per Sprache hinzufügen' }).click();
+  await page.getByText('🎤 Jetzt sprechen').waitFor();
+  await page.getByRole('button', { name: 'Hinweis schließen' }).click();
+  await removeItem(page, 'Eier');
+  await page.evaluate(() => localStorage.removeItem('einkaufsapp-sprache-tastatur'));
+  // Mikrofon gesperrt: App sagt, wie man es freigibt
+  await page.evaluate(() => { window.SpeechRecognition = window.webkitSpeechRecognition = class { start() { setTimeout(() => { this.onerror?.({ error: 'not-allowed' }); this.onend?.(); }, 200); } stop() {} abort() {} }; });
+  await page.getByRole('button', { name: 'Per Sprache hinzufügen' }).click();
+  await page.getByText('🎤 Mikrofon ist nicht freigegeben').waitFor();
+  await page.getByTestId('mic-help').getByText('Mikrofon').first().waitFor();
+  await shot(page, '11-mikrofon-freigeben');
+  await page.getByRole('button', { name: 'Hinweis schließen' }).click();
+  assert.equal(await page.evaluate(() => localStorage.getItem('einkaufsapp-sprache-tastatur')), null);
+});
+
 let code = '';
 await step('Haushaltscode in den Einstellungen', async () => {
   await page.getByRole('button', { name: /^Mehr/ }).click();
@@ -424,6 +498,25 @@ await step('Synchronisierung iPhone ↔ Android in beide Richtungen', async () =
   await itemName(page, 'Apfelsaft').waitFor({ state: 'detached', timeout: 5000 });
 });
 
+await step('Liste aus der früheren Vorschau wird beim Anlegen übernommen', async () => {
+  const pctx = await newPhone('iPhone 13');
+  await pctx.addInitScript(() => {
+    if (localStorage.getItem('einkaufsapp-local-db')) return;
+    localStorage.setItem('einkaufsapp-local-session', 'u1');
+    localStorage.setItem('einkaufsapp-local-db', JSON.stringify({ userHousehold: { u1: 'h_x' }, households: { h_x: { name: 'Alt' } }, items: { h_x: { a: { name: 'Senf', qty: 1, unit: 'Glas', done: false }, b: { name: 'Gurken', qty: 2, unit: 'Stk', done: false }, c: { name: 'Erledigt', qty: 1, unit: 'Stk', done: true } } } }));
+  });
+  const pp = await pctx.newPage();
+  await pp.goto(url());
+  await pp.getByLabel('Dein Name').fill('Vorschau');
+  await pp.getByRole('tab', { name: 'Neuen anlegen' }).click();
+  await pp.getByText('Bisherige Liste von diesem Handy übernehmen (2 Artikel)').waitFor();
+  await pp.getByRole('button', { name: 'Haushalt anlegen' }).click();
+  await itemName(pp, 'Senf').waitFor();
+  await itemName(pp, 'Gurken').waitFor();
+  assert.equal(await pp.locator('.item-name', { hasText: /^Erledigt$/ }).count(), 0);
+  await pctx.close();
+});
+
 await step('Freund mit eigenem Haushalt sieht nichts von euch', async () => {
   const mctx = await newPhone('Galaxy S9+');
   const max = await mctx.newPage();
@@ -446,18 +539,25 @@ await step('Falscher Code wird abgelehnt', async () => {
   const f = await fctx.newPage();
   await f.goto(url());
   await f.getByLabel('Dein Name').fill('Fremd');
-  await f.getByRole('tab', { name: 'Mit Code beitreten' }).click();
+  await f.getByRole('tab', { name: 'Ich habe schon einen Haushalt' }).click();
   await f.getByLabel('Haushaltscode').fill('FALSCH12');
   await f.getByRole('button', { name: 'Beitreten' }).click();
   await f.getByRole('alert').filter({ hasText: 'gibt es nicht' }).waitFor();
   await fctx.close();
 });
 
-await step('Neuer Code: alter Code geht nicht mehr', async () => {
+await step('Eigener Code wie eine PIN: zu einfach abgelehnt, merkbarer Code klappt, alter gilt nicht mehr', async () => {
   await page.getByRole('button', { name: /^Mehr/ }).click();
-  await page.getByRole('button', { name: 'Neuen Code erzeugen' }).click();
-  await page.getByRole('button', { name: 'Neuen Code erzeugen' }).click();
-  await page.waitForFunction((old) => document.querySelector('[data-testid="household-code"]')?.textContent !== old, code);
+  await page.getByRole('button', { name: 'Eigenen Code wählen' }).click();
+  await page.getByLabel('Eigener Code').fill('1234');
+  await page.getByRole('button', { name: 'Diesen Code nehmen' }).click();
+  await page.getByRole('alert').filter({ hasText: 'mindestens 4 Ziffern' }).waitFor();
+  await page.getByLabel('Eigener Code').fill('Sonne 1234');
+  await page.getByRole('button', { name: 'Diesen Code nehmen' }).click();
+  await page.getByRole('alert').filter({ hasText: 'zu leicht' }).waitFor();
+  await page.getByLabel('Eigener Code').fill('Sonne-4711' + VARIANT.toUpperCase());
+  await page.getByRole('button', { name: 'Diesen Code nehmen' }).click();
+  await page.waitForFunction((v) => document.querySelector('[data-testid="household-code"]')?.textContent === 'SONNE4711' + v, VARIANT.toUpperCase());
   const fctx = await newPhone('iPhone 13');
   const f = await fctx.newPage();
   await f.goto(url('&beitreten=' + code));
@@ -473,9 +573,8 @@ await step('Abmelden und mit Code auf neuem Handy wieder hinein', async () => {
   await page.getByText(code).first().waitFor();
   await page.getByRole('button', { name: 'Abmelden', exact: true }).click();
   await page.getByRole('heading', { name: 'Einkauf' }).waitFor();
-  await page.getByRole('tab', { name: 'Mit Code beitreten' }).click();
-  await page.getByLabel('Haushaltscode').fill(code);
-  await page.getByRole('button', { name: 'Beitreten' }).click();
+  // Auf demselben Handy: Haushalt ist gemerkt, ein Tipp genügt
+  await page.getByRole('button', { name: /Weiter mit/ }).filter({ hasText: code }).click();
   await page.getByRole('button', { name: /^Liste/ }).click();
   await showDone(page);
   await itemName(page, 'Bananen').waitFor();
@@ -496,6 +595,32 @@ await step('Android-Handy: Layout ohne seitliches Scrollen', async () => {
 
 await step('Keine Fehler in der Konsole', async () => {
   assert.deepEqual(errors.filter((e) => !/favicon|404|ERR_TUNNEL/i.test(e)), []);
+});
+
+await step('Offline im Laden: App startet ohne Netz, Liste abhakbar, Änderungen kommen später an', async () => {
+  const octx = await newPhone('iPhone 13');
+  const o = await octx.newPage();
+  await o.goto(url('&beitreten=' + code));
+  await o.getByLabel('Dein Name').fill('Offline');
+  await o.getByRole('button', { name: 'Beitreten' }).click();
+  await o.getByRole('button', { name: /^Liste/ }).click();
+  await o.getByTestId('item').first().waitFor();
+  await o.waitForFunction(() => navigator.serviceWorker?.controller != null || navigator.serviceWorker?.ready.then(() => true), null, { timeout: 15000 });
+  await o.reload(); // damit der Service Worker die Seite sicher im Speicher hat
+  await o.getByTestId('item').first().waitFor();
+  await o.waitForTimeout(1500);
+  await octx.setOffline(true);
+  await o.reload();
+  await o.getByTestId('item').first().waitFor({ timeout: 20000 });
+  await o.getByLabel('Artikel hinzufügen').fill('Offlinesenf');
+  await o.keyboard.press('Enter');
+  await itemName(o, 'Offlinesenf').waitFor();
+  await o.waitForTimeout(1500);
+  assert.equal(await page.locator('.item-name', { hasText: /^Offlinesenf$/ }).count(), 0);
+  await octx.setOffline(false);
+  await page.getByRole('button', { name: /^Liste/ }).click();
+  await itemName(page, 'Offlinesenf').waitFor({ timeout: 30000 });
+  await octx.close();
 });
 
 await browser.close();

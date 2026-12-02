@@ -24,6 +24,11 @@ await t('Haushalt anlegen mit sich selbst', () => assertSucceeds(setDoc(doc(uwe,
 await t('Haushalt nicht mit fremden Mitgliedern anlegen', () => assertFails(setDoc(doc(max, 'households/hx'), { name: 'x', code: 'X', members: ['max', 'uwe'], memberNames: {} })));
 await t('Einladung für eigenen Haushalt', () => assertSucceeds(setDoc(doc(uwe, 'invites/CODE1234'), { hid: 'h1', createdBy: 'uwe' })));
 await t('Keine Einladung für fremden Haushalt', () => assertFails(setDoc(doc(max, 'invites/HACK0000'), { hid: 'h1', createdBy: 'max' })));
+await t('Eigener Code: fremder Haushalt kann vergebenen Code nicht übernehmen', async () => {
+  await setDoc(doc(max, 'households/hm'), { name: 'Max', code: 'X', members: ['max'], memberNames: { max: 'Max' } });
+  await assertSucceeds(setDoc(doc(uwe, 'invites/SONNE4711'), { hid: 'h1', createdBy: 'uwe' }));
+  await assertFails(setDoc(doc(max, 'invites/SONNE4711'), { hid: 'hm', createdBy: 'max' }));
+});
 await t('Konto-Zuordnung zum eigenen Haushalt', () => assertSucceeds(setDoc(doc(uwe, 'users/uwe'), { householdId: 'h1' })));
 await t('Keine Zuordnung zu fremdem Haushalt', () => assertFails(setDoc(doc(max, 'users/max'), { householdId: 'h1' })));
 await t('Artikel anlegen als Mitglied', () => assertSucceeds(setDoc(doc(uwe, 'households/h1/items/i1'), { name: 'Milch', qty: 2, unit: 'l', done: false })));
