@@ -4,7 +4,8 @@ import type { KnownPrice } from '../lib/savings';
 import { euro, priceKey } from '../lib/savings';
 import { IconTrash } from './icons';
 import { APP_ROOT } from '../lib/offers';
-import { BausteineCard } from './bausteine';
+import { BausteineCard, useFeature } from './bausteine';
+import { ReceiptCard } from './receiptCard';
 
 const VERSIONS = [
   { path: '', name: 'Version 1', desc: 'Klassische Liste' },
@@ -21,6 +22,7 @@ interface Props {
 }
 
 export function MoreTab({ backend, user, household, prices, toast }: Props) {
+  const featBon = useFeature('bon');
   const [renewing, setRenewing] = useState(false);
   const [plz, setPlz] = useState('');
   const [place, setPlace] = useState('');
@@ -153,6 +155,8 @@ export function MoreTab({ backend, user, household, prices, toast }: Props) {
           })}
         </div>
       </section>
+
+      {featBon && <ReceiptCard backend={backend} household={household} toast={toast} />}
 
       <BausteineCard />
 
