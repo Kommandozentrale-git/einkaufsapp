@@ -7,14 +7,14 @@ import { DEFAULT_ZIPS, normalizeChain, readRequests } from './fetch-offers.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = path.join(ROOT, 'public', 'data', 'stores');
-const SERVERS = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter'];
+const SERVERS = ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter', 'https://overpass.kumi.systems/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter'];
 const SHOPS = 'supermarket|discount|chemist|variety_store|department_store';
 const RADIUS = 20000; // Umkreis für Geschäfte, die es im Ort selbst nicht gibt
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function overpass(q) {
   let last;
-  for (let i = 0; i < SERVERS.length; i++) {
+  for (let i = 0; i < SERVERS.length * 2; i++) {
     const url = SERVERS[i % SERVERS.length];
     try {
       const res = await fetch(url, { method: 'POST', body: new URLSearchParams({ data: q }), headers: { 'user-agent': 'einkaufsapp-geschaefte/1.0' }, signal: AbortSignal.timeout(100_000) });
@@ -53,13 +53,13 @@ export function toStore(el) {
 /** Größter Ort im PLZ-Gebiet (Mittelpunkt) und alle Geschäfte darin bzw. im Umkreis. */
 export async function storesFor(zip) {
   const sel = `nwr["shop"~"^(${SHOPS})$"]`;
-  const inside = await overpass(`[out:json][timeout:90];rel["boundary"="postal_code"]["postal_code"="${zip}"];map_to_area->.a;${sel}(area.a);out center tags;`);
-  await sleep(1500);
-  const town = await overpass(`[out:json][timeout:90];rel["boundary"="postal_code"]["postal_code"="${zip}"];map_to_area->.a;node["place"~"^(town|city|village)$"](area.a);out tags;`);
-  const places = (town.elements ?? []).sort((a, b) => ({ city: 3, town: 2, village: 1 }[b.tags.place] - { city: 3, town: 2, village: 1 }[a.tags.place]) || Number(b.tags.population ?? 0) - Number(a.tags.population ?? 0));
+  const first = await overpass(`[out:json][timeout:90];rel["boundary"="postal_code"]["postal_code"="${zip}"];map_to_area->.a;node["place"~"^(town|city|village)$"](area.a);out body;${sel}(area.a);out center tags;`);
+  const rank = { city: 3, town: 2, village: 1 };
+  const places = (first.elements ?? []).filter((e) => e.tags?.place).sort((a, b) => (rank[b.tags.place] - rank[a.tags.place]) || Number(b.tags.population ?? 0) - Number(a.tags.population ?? 0));
+  const inside = { elements: (first.elements ?? []).filter((e) => e.tags?.shop) };
   const center = places[0] ? { lat: places[0].lat, lon: places[0].lon, name: places[0].tags.name } : null;
-  if (!center) throw new Error(`${zip}: kein Ort im PLZ-Gebiet gefunden`);
-  await sleep(1500);
+  if (!center || center.lat == null) throw new Error(`${zip}: kein Ort im PLZ-Gebiet gefunden`);
+  await sleep(2000);
   const around = await overpass(`[out:json][timeout:120];${sel}(around:${RADIUS},${center.lat},${center.lon});out center tags;`);
   const insideIds = new Set((inside.elements ?? []).map((e) => e.type + e.id));
   const stores = [];
