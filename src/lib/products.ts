@@ -3,7 +3,7 @@
 import type { FavoriteDoc } from './backend';
 import { isItemWord } from './categories';
 import type { StoreOffer } from './savings';
-import { normalize, offerMatchesItem } from './savings';
+import { FILLER_WORDS, normalize, offerMatchesItem } from './savings';
 
 /** Bild auf höchstens `max` Pixel verkleinern. */
 async function toCanvas(file: Blob, max: number): Promise<HTMLCanvasElement> {
@@ -79,24 +79,39 @@ export async function lookupProduct(code: string): Promise<ProductInfo | null> {
 }
 
 /** Allgemeiner Begriff für Liste und Angebotssuche: "Weihenstephan Frische Vollmilch 3,5%" -> "Vollmilch". */
+/** Allerweltswörter, die nichts über die Produktart sagen ("Original", "Classic" …). */
+const FILLER = new Set([...FILLER_WORDS, 'bio', 'flasche', 'dose']);
+const BRAND_NOISE = new Set(['company', 'gmbh', 'ag', 'co', 'kg', 'group', 'deutschland', 'germany', 'international', 'se', 'ltd', 'inc', 'the', 'und', 'gruppe', 'markenvertrieb', 'vertrieb']);
+
+/** Kern der Marke ohne Firmenzusätze: "Coca-Cola Company" -> "coca cola". */
+export function brandCore(brand?: string): string {
+  const first = (brand ?? '').split(',')[0];
+  return normalize(first).split(' ').filter((w) => w && !BRAND_NOISE.has(w)).join(' ');
+}
+
+/** Allgemeiner Begriff für die Angebotssuche, z. B. "Weihenstephan H-Milch 3,5%" -> "Milch", "Coca-Cola Original" -> "Cola". */
 export function generalTerm(name: string, brand?: string): string {
-  const brandWords = new Set(normalize(brand ?? '').split(' ').filter(Boolean));
-  const words = name.split(/[\s,/()]+/).filter((w) => /[a-zA-ZäöüÄÖÜß]{3,}/.test(w) && !brandWords.has(normalize(w)));
-  const known = words.filter((w) => isItemWord(w.replace(/[^a-zA-ZäöüÄÖÜß-]/g, '')));
-  const pick = (known.length ? known[known.length - 1] : words[words.length - 1] ?? name).replace(/[^a-zA-ZäöüÄÖÜß-]/g, '');
-  return pick ? pick.charAt(0).toLocaleUpperCase('de-DE') + pick.slice(1) : name;
+  const brandWords = new Set(brandCore(brand).split(' ').filter(Boolean));
+  const all = name.split(/[\s,/()+&-]+/).map((w) => w.replace(/[^a-zA-ZäöüÄÖÜß]/g, '')).filter((w) => w.length >= 3 && !FILLER.has(normalize(w)));
+  const notBrand = all.filter((w) => !brandWords.has(normalize(w)));
+  // Bindestrich-Wörter auch im Ganzen prüfen ("H-Milch" -> "Milch" steckt drin)
+  const known = notBrand.filter((w) => isItemWord(w));
+  const knownBrand = all.filter((w) => isItemWord(w)); // z. B. "Cola" steckt in der Marke Coca-Cola
+  const pick = known[known.length - 1] ?? knownBrand[knownBrand.length - 1] ?? notBrand[notBrand.length - 1] ?? all[all.length - 1] ?? '';
+  return pick ? pick.charAt(0).toLocaleUpperCase('de-DE') + pick.slice(1).toLowerCase() : name;
 }
 
 export interface FavoriteOffer { offer: StoreOffer; exact: boolean }
 
 /** Wo gibt es den Favoriten gerade im Angebot? Genau diese Marke zuerst, dann ähnliche, günstigste zuerst. */
-export function offersForFavorite(f: Pick<FavoriteDoc, 'name' | 'brand'>, offers: StoreOffer[]): FavoriteOffer[] {
+export function offersForFavorite(f: Pick<FavoriteDoc, 'name' | 'brand' | 'onlyBrand'>, offers: StoreOffer[]): FavoriteOffer[] {
   const term = generalTerm(f.name, f.brand);
-  const brand = normalize(f.brand ?? '');
+  const brand = brandCore(f.brand) || brandCore(f.name.split(' ')[0]);
   const out: FavoriteOffer[] = [];
   for (const o of offers) {
     if (!offerMatchesItem(o, term)) continue;
     const exact = !!brand && normalize(`${o.brand ?? ''} ${o.title}`).includes(brand);
+    if (f.onlyBrand && !exact) continue;
     out.push({ offer: o, exact });
   }
   return out.sort((a, b) => Number(b.exact) - Number(a.exact) || a.offer.price - b.offer.price);

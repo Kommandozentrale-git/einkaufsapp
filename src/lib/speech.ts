@@ -108,3 +108,10 @@ export function micHelp(): string[] {
   if (app) return ['Lange auf das Symbol der Einkaufs-App drücken → „App-Info“ (ⓘ)', '„Berechtigungen“ → „Mikrofon“ → „Zulassen“', 'App neu öffnen und noch einmal aufs Mikrofon tippen'];
   return ['Oben links neben der Adresse auf das Symbol (Schloss oder Regler) tippen', '„Berechtigungen“ bzw. „Mikrofon“ → „Zulassen“', 'Seite neu laden und noch einmal aufs Mikrofon tippen'];
 }
+
+/** Läuft die Seite im eingebauten Browser einer anderen App (z. B. Link aus einem Chat geöffnet)? Dort geht Spracheingabe meist nicht. */
+export function inAppBrowser(): boolean {
+  const ua = navigator.userAgent;
+  if (/FBAN|FBAV|Instagram|Line\/|WhatsApp|GSA\/|Snapchat|Pinterest|Twitter|LinkedInApp/i.test(ua)) return true;
+  return isIOS() && !standalone() && !/Safari\//.test(ua);
+}

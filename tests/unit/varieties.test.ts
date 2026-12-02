@@ -34,3 +34,19 @@ describe('Sorten- und Markenvorschläge', () => {
     expect(n).toBe('Gerolsteiner');
   });
 });
+
+import { generalTerm, offersForFavorite } from '../../src/lib/products';
+describe('Favoriten: passende Angebote', () => {
+  const o = (id: string, title: string, chain: string, price: number, brand?: string) => ({ id, title, brand, chain, price, place: 'Hofheim', store: `${chain} Hofheim` });
+  const offers = [o('1', 'Pasta Rey Original italienische Teigwaren', 'Netto', 0.79), o('2', 'Milram Müritzer Original', 'Rewe', 0.99), o('3', 'Lätta Original', 'Netto', 1.29), o('4', 'Coca-Cola Original Taste', 'Aldi Süd', 1.29), o('5', 'Pepsi Cola', 'Lidl', 0.99)];
+  it('„Original“ zählt nicht, Coca-Cola sucht Cola', () => {
+    expect(generalTerm('Coca-Cola Original', 'Coca-Cola Company')).toBe('Cola');
+    const found = offersForFavorite({ name: 'Coca-Cola Original', brand: 'Coca-Cola Company' }, offers);
+    expect(found.map((f) => f.offer.id)).toEqual(['4', '5']);
+    expect(found[0].exact).toBe(true);
+  });
+  it('nur diese Marke', () => {
+    const found = offersForFavorite({ name: 'Coca-Cola Original', brand: 'Coca-Cola Company', onlyBrand: true }, offers);
+    expect(found.map((f) => f.offer.id)).toEqual(['4']);
+  });
+});

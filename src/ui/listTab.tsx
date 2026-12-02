@@ -7,13 +7,16 @@ import { historyKey } from '../lib/backend';
 import { ProductSheet } from './productPick';
 import { useFeature } from './bausteine';
 import { applyPrefs } from '../lib/prefs';
-import { normalize } from '../lib/savings';
+import { CHAIN_WORDS, FILLER_WORDS, normalize } from '../lib/savings';
 import { euro, evaluatePlan, round2 } from '../lib/savings';
 import { isIOS, listen, micDenied, preferKeyboard, rememberSpeechFailed, type Listening } from '../lib/speech';
 import { DictateHint } from './dictate';
 import { VarietyChips } from './varieties';
 import { defaultPack, varietiesFor } from '../lib/varieties';
-import { IconCheck, IconMic, IconMinus, IconPlus, IconSend, IconTag, IconTrash, IconClose } from './icons';
+import { soonDeal, soonText } from '../lib/upcoming';
+import { ShopMode } from './shopMode';
+import { FavDeals } from './favDeals';
+import { IconCart, IconCheck, IconMic, IconMinus, IconPlus, IconSend, IconTag, IconTrash, IconClose } from './icons';
 
 export type Variant = 'v2' | 'v3';
 export type Toast = (msg: string, undo?: () => void) => void;
@@ -29,11 +32,16 @@ interface Props {
   online: boolean;
   goSave: () => void;
   offers: StoreOffer[];
+  upcoming?: StoreOffer[];
 }
 
 const vibrate = (ms = 12) => { try { navigator.vibrate?.(ms); } catch { /* nicht unterstützt */ } };
 
-export function ListTab({ backend, user, household, items, savings, toast, variant, online, goSave, offers }: Props) {
+export function ListTab({ backend, user, household, items, savings, toast, variant, online, goSave, offers, upcoming = [] }: Props) {
+  const featSoon = useFeature('warten');
+  const featShop = useFeature('einkaufsmodus');
+  const featFavDeals = useFeature('favhinweis') && useFeature('favoriten');
+  const [shopping, setShopping] = useState(false);
   const [text, setText] = useState('');
   const [listening, setListening] = useState(false);
   const [live, setLive] = useState('');
@@ -145,6 +153,11 @@ export function ListTab({ backend, user, household, items, savings, toast, varia
     backend.updateItem(household.id, it.id, { done: !it.done });
     if (!it.done && variant === 'v3') toast(`${it.name} im Wagen`, () => backend.updateItem(household.id, it.id, { done: false }));
   };
+  const clearAll = () => {
+    const removed = [...items];
+    backend.deleteItems(household.id, removed.map((d) => d.id));
+    toast(`Liste geleert (${removed.length} Artikel)`, () => backend.restoreItems(household.id, removed));
+  };
   const clearDone = () => {
     const removed = [...done];
     backend.deleteItems(household.id, removed.map((d) => d.id));
@@ -165,10 +178,22 @@ export function ListTab({ backend, user, household, items, savings, toast, varia
   const bestFor = (it: ItemDoc) => {
     const a = savings?.analyses.find((x) => x.item.id === it.id);
     if (!a) return null;
+    // Fest gewähltes Produkt: genau dieses zeigen
+    if (it.pick) { const b = a.bestByStore.get(it.pick.store); if (b) return [it.pick.store, b] as const; }
     // Wenn Geschäfte gewählt sind, das Angebot dort zeigen
     const chosen = household.selectedStores.filter((s) => a.bestByStore.has(s));
+    // Gewählte Geschäfte ohne Angebot: keinen Preis aus einem anderen Laden zeigen (sonst widersprechen sich Liste und Tour)
+    if (household.selectedStores.length && !chosen.length) return null;
     const pool = chosen.length ? chosen.map((s) => [s, a.bestByStore.get(s)!] as const) : [...a.bestByStore.entries()];
     return pool.sort((x, y) => x[1].cost - y[1].cost)[0] ?? null;
+  };
+
+  // Lieber warten? Kommende Angebote, die günstiger sind als heute
+  const soonFor = (it: ItemDoc) => {
+    if (!featSoon || !upcoming.length || it.pick) return '';
+    const b = bestFor(it);
+    const d = soonDeal(it, upcoming, b ? b[1].cost : null, household.selectedStores);
+    return d ? soonText(d) : '';
   };
 
   const plan = savings && (household.selectedStores.length ? evaluatePlan(household.selectedStores, savings.analyses) : savings.plans[0]);
@@ -182,18 +207,25 @@ export function ListTab({ backend, user, household, items, savings, toast, varia
           <h1>Einkaufsliste</h1>
           <span class="muted small">{household.name}</span>
         </div>
-        <span class={`sync ${online ? 'on' : 'off'}`} role="status" aria-label={online ? 'Verbunden' : 'Offline'}>
-          <span class="dot" />{online ? 'Live' : 'Offline'}
-        </span>
+        <div class="row head-actions">
+          <span class={`sync ${online ? 'on' : 'off'}`} role="status" aria-label={online ? 'Verbunden' : 'Offline'}>
+            <span class="dot" />{online ? 'Live' : 'Offline'}
+          </span>
+          {featShop && open.length > 0 && (
+            <button class="btn primary small shop-start" onClick={() => setShopping(true)} data-testid="shop-start"><IconCart size={18} /> Einkaufen</button>
+          )}
+        </div>
       </header>
 
       {open.length > 0 && plan && plan.total > 0 && (
         <button class="summary" onClick={goSave} data-testid="summary">
           <span><strong>{open.length}</strong> {open.length === 1 ? 'Artikel' : 'Artikel'}</span>
-          <span>ca. <strong>{euro(plan.total)}</strong></span>
+          <span>ca. <strong>{euro(plan.total)}</strong>{(() => { const n = open.filter((i) => plan.assignment.get(i.id)).length; return n < open.length ? <span class="muted small"> für {n} mit Preis</span> : null; })()}</span>
           {plan.savings > 0 && <span class="save">{euro(plan.savings)} gespart</span>}
         </button>
       )}
+
+      {shopping && <ShopMode backend={backend} household={household} items={items} savings={savings} vibrate={vibrate} onClose={() => setShopping(false)} />}
 
       <AddBar inputRef={inputRef} text={text} setText={setText} onSubmit={(e: Event) => { setDictating(''); submit(e); }} household={household} openNames={open.map((i) => i.name.toLowerCase())} />
       {dictating && <DictateHint text={text} note={dictating} blocked={micBlocked} onClose={() => { setDictating(''); setMicBlocked(false); }} />}
@@ -213,6 +245,8 @@ export function ListTab({ backend, user, household, items, savings, toast, varia
         );
       })()}
 
+      {featFavDeals && <FavDeals backend={backend} user={user} household={household} items={items} offers={offers} toast={toast} />}
+
       {featQuick && <QuickChips household={household} openNames={new Set(open.map((i) => i.name.toLowerCase()))} onAdd={(p) => add([p])} />}
 
       {open.length === 0 && (
@@ -230,11 +264,11 @@ export function ListTab({ backend, user, household, items, savings, toast, varia
             <h2 class="group-h"><span aria-hidden="true">{c.emoji}</span> {c.name}</h2>
             {variant === 'v2' ? (
               <ul class="items">
-                {list.map((it) => <ItemRow key={it.id} it={it} backend={backend} hid={household.id} best={bestFor(it)} onPick={featPick ? () => setPickId(it.id) : undefined} onToggle={toggle} onRemove={remove} who={multi ? household.memberNames[it.addedBy] : undefined} />)}
+                {list.map((it) => <ItemRow key={it.id} it={it} backend={backend} hid={household.id} best={bestFor(it)} soon={soonFor(it)} onPick={featPick ? () => setPickId(it.id) : undefined} onToggle={toggle} onRemove={remove} who={multi ? household.memberNames[it.addedBy] : undefined} />)}
               </ul>
             ) : (
               <ul class="tiles">
-                {list.map((it) => <Tile key={it.id} it={it} best={bestFor(it)} onToggle={toggle} onEdit={() => setEditId(it.id)} />)}
+                {list.map((it) => <Tile key={it.id} it={it} best={bestFor(it)} soon={soonFor(it)} onToggle={toggle} onEdit={() => setEditId(it.id)} />)}
               </ul>
             )}
           </section>
@@ -260,6 +294,7 @@ export function ListTab({ backend, user, household, items, savings, toast, varia
           ))}
         </section>
       )}
+      {items.length > 1 && <button class="link danger-link clear-all" onClick={clearAll}>Ganze Liste leeren</button>}
 
       {listening && (
         <div class="listening" role="status" aria-live="polite">
@@ -333,7 +368,7 @@ function QuickChips({ household, openNames, onAdd }: { household: Household; ope
     ? hist.map((h) => ({ name: h.name, qty: h.qty || 1, unit: h.unit || 'Stk' }))
     : [...hist.map((h) => ({ name: h.name, qty: h.qty || 1, unit: h.unit || 'Stk' as Unit })), ...STARTER.map((n) => ({ name: n, qty: 1, unit: 'Stk' as Unit }))];
   const seen = new Set<string>();
-  const chips = base.filter((p) => { const k = p.name.toLowerCase(); if (seen.has(k) || openNames.has(k)) return false; seen.add(k); return true; }).slice(0, 12);
+  const chips = base.filter((p) => { const k = p.name.toLowerCase(); if (seen.has(k) || openNames.has(k) || CHAIN_WORDS.has(normalize(p.name).replace(/ /g, '')) || FILLER_WORDS.has(normalize(p.name))) return false; seen.add(k); return true; }).slice(0, 12);
   if (!chips.length) return null;
   return (
     <div class="quick" aria-label={hist.length ? 'Oft gekauft' : 'Schnell hinzufügen'}>
@@ -360,8 +395,8 @@ function OfferBadge({ best }: { best: Best }) {
   );
 }
 
-function ItemRow({ it, backend, hid, best, onToggle, onRemove, who, onPick }: {
-  it: ItemDoc; backend: Backend; hid: string; best: Best; onToggle: (i: ItemDoc) => void; onRemove: (i: ItemDoc) => void; who?: string; onPick?: () => void;
+function ItemRow({ it, backend, hid, best, onToggle, onRemove, who, onPick, soon }: {
+  it: ItemDoc; backend: Backend; hid: string; best: Best; soon?: string; onToggle: (i: ItemDoc) => void; onRemove: (i: ItemDoc) => void; who?: string; onPick?: () => void;
 }) {
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(it.name);
@@ -384,6 +419,7 @@ function ItemRow({ it, backend, hid, best, onToggle, onRemove, who, onPick }: {
           <button class="item-name" onClick={() => !it.done && setEditing(true)}>{it.name}</button>
         )}
         {(it.note || it.pick) && <span class="item-note">{it.pick ? `📌 ${it.pick.title}` : ''}{it.pick && it.note ? ' · ' : ''}{it.note}</span>}
+        {soon && !it.done && <span class="soon" data-testid="soon">⏳ Lieber warten: {soon}</span>}
         {!it.done && (
           <div class="item-sub">
             <div class="qty" aria-label="Menge">
@@ -408,18 +444,20 @@ function ItemRow({ it, backend, hid, best, onToggle, onRemove, who, onPick }: {
   );
 }
 
-function Tile({ it, best, onToggle, onEdit }: { it: ItemDoc; best: Best; onToggle: (i: ItemDoc) => void; onEdit: () => void }) {
+function Tile({ it, best, onToggle, onEdit, soon }: { it: ItemDoc; best: Best; soon?: string; onToggle: (i: ItemDoc) => void; onEdit: () => void }) {
   const showQty = it.qty !== 1 || it.unit !== 'Stk';
+  // Antippen öffnet Menge/Sorte; abgehakt wird über den Kreis (vorher verschwand der Artikel beim Antippen)
   return (
     <li class={`tile ${it.done ? 'is-done' : ''} ${best ? 'has-offer' : ''}`} data-testid="item">
-      <button class="tile-main" onClick={() => onToggle(it)} aria-label={it.done ? `${it.name} wieder offen` : `${it.name} abhaken`}>
+      <button class="tile-main" onClick={() => (it.done ? onToggle(it) : onEdit())} aria-label={it.done ? `${it.name} wieder offen` : `${it.name} bearbeiten`}>
         <span class="tile-emoji" aria-hidden="true">{emojiFor(it.name)}</span>
         <span class="item-name">{it.name}</span>
         <span class="tile-qty" data-testid="qty" aria-hidden={!showQty}>{showQty ? formatQty(it.qty, it.unit) : ''}</span>
         {(it.note || it.pick) && !it.done && <span class="tile-note">{it.pick ? `📌 ${it.pick.title}` : it.note}</span>}
+        {soon && !it.done && <span class="tile-soon" data-testid="soon" title={soon}>⏳ {soon.split(' bei ')[0]}</span>}
         {best && !it.done && <span class={`tile-price ${best[1].offer.coupon ? 'coupon' : ''}`}>{euro(best[1].cost)}</span>}
       </button>
-      {!it.done && <button class="tile-edit" onClick={onEdit} aria-label={`${it.name} bearbeiten`}>⋯</button>}
+      {!it.done && <button class="tile-check" onClick={() => onToggle(it)} aria-label={`${it.name} abhaken`}><IconCheck size={16} /></button>}
     </li>
   );
 }

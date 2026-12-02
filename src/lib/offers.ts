@@ -1,6 +1,6 @@
 // Lädt die täglich vorbereiteten Angebotsdateien je Postleitzahl.
 import type { Offer, Place, StoreOffer } from './savings';
-import { isOfferValid } from './savings';
+import { fixOffer, isOfferUpcoming, isOfferValid } from './savings';
 import { placeOffers, type StoresFile } from './stores';
 
 export interface OfferFile {
@@ -11,6 +11,8 @@ export interface OfferFile {
 
 export interface OffersState {
   offers: StoreOffer[];
+  /** Angebote, die in den nächsten Tagen beginnen */
+  upcoming: StoreOffer[];
   missing: Place[];          // Orte, für die es noch keine Daten gibt
   updatedAt: string | null;  // ältester Datenstand
 }
@@ -53,6 +55,8 @@ export async function loadOffers(places: Place[]): Promise<OffersState> {
   const active = places.filter((p) => p.active);
   const [files, storeFiles] = await Promise.all([Promise.all(active.map((p) => loadOfferFile(p.plz))), Promise.all(active.map((p) => loadStoresFile(p.plz)))]);
   const seen = new Set<string>();
+  const seenSoon = new Set<string>();
+  const upcoming: StoreOffer[] = [];
   const offers: StoreOffer[] = [];
   const missing: Place[] = [];
   let updatedAt: string | null = null;
@@ -60,9 +64,10 @@ export async function loadOffers(places: Place[]): Promise<OffersState> {
     const f = files[i];
     if (!f) { missing.push(p); return; }
     if (!updatedAt || f.updatedAt < updatedAt) updatedAt = f.updatedAt;
-    offers.push(...placeOffers(f.offers.filter((o) => isOfferValid(o)), p, storeFiles[i], seen));
+    offers.push(...placeOffers(f.offers.filter((o) => isOfferValid(o)).map(fixOffer), p, storeFiles[i], seen));
+    upcoming.push(...placeOffers(f.offers.filter((o) => isOfferUpcoming(o)).map(fixOffer), p, storeFiles[i], seenSoon));
   });
-  return { offers, missing, updatedAt };
+  return { offers, upcoming, missing, updatedAt };
 }
 
 export function clearOfferCache() { cache.clear(); storeCache.clear(); }

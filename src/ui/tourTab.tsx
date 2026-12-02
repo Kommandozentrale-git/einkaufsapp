@@ -10,6 +10,7 @@ interface Props {
   items: ItemDoc[];
   savings: SavingsResult | null;
   goSave: () => void;
+  toast?: (m: string, undo?: () => void) => void;
 }
 
 export function mapsUrl(store: string): string {
@@ -18,9 +19,15 @@ export function mapsUrl(store: string): string {
   return ios ? `https://maps.apple.com/?q=${q}` : `https://www.google.com/maps/search/?api=1&query=${q}`;
 }
 
-export function TourTab({ backend, household, items, savings, goSave }: Props) {
+export function TourTab({ backend, household, items, savings, goSave, toast }: Props) {
   const stores = household.selectedStores;
   const open = items.filter((i) => !i.done);
+  const done = items.filter((i) => i.done);
+  const clearDone = () => {
+    const removed = [...done];
+    backend.deleteItems(household.id, removed.map((d) => d.id));
+    toast?.(`${removed.length} erledigte gelöscht`, () => backend.restoreItems(household.id, removed));
+  };
 
   if (!stores.length) {
     return (
@@ -51,7 +58,7 @@ export function TourTab({ backend, household, items, savings, goSave }: Props) {
         {plan && <span class="muted small">ca. {euro(plan.total)} · <span class="save">{euro(plan.savings)} gespart</span></span>}
       </header>
       {open.length === 0 && <div class="empty"><p>Alles erledigt. 🎉</p></div>}
-      {[...groups.entries()].map(([store, list]) => (
+      {open.length > 0 && [...groups.entries()].filter(([, list]) => list.length > 0 || stores.length === 1).map(([store, list]) => (
         <section class="stop" key={store} data-testid="stop">
           <div class="row between">
             <h2>{store}</h2>
@@ -89,8 +96,19 @@ export function TourTab({ backend, household, items, savings, goSave }: Props) {
           </ul>
         </section>
       )}
-      {items.some((i) => i.done) && (
-        <p class="muted small center-text"><IconCheck size={14} /> {items.filter((i) => i.done).length} erledigt</p>
+      {done.length > 0 && (
+        <details class="done-section tour-done" open={open.length === 0}>
+          <summary class="small"><IconCheck size={14} /> {done.length} erledigt</summary>
+          <ul class="items compact">
+            {done.map((it) => (
+              <li class="item is-done" key={it.id}>
+                <button class="check on" aria-label={`${it.name} wieder offen`} onClick={() => backend.updateItem(household.id, it.id, { done: false })}><IconCheck size={14} /></button>
+                <span class="item-name static">{it.name}</span>
+              </li>
+            ))}
+          </ul>
+          <button class="btn small" onClick={clearDone}>Erledigte von der Liste löschen</button>
+        </details>
       )}
       <button class="link" onClick={goSave}>Andere Geschäfte wählen</button>
     </div>

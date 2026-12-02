@@ -17,6 +17,10 @@ const V: Record<string, Variety> = {
   joghurt: { sorts: ['Natur 3,5 %', 'Natur 1,5 %', 'griechisch', 'Frucht', 'Skyr'], brands: ['Weihenstephan', 'Ehrmann', 'Müller', 'Eigenmarke'] },
   quark: { sorts: ['Magerquark', '20 %', '40 %', 'Kräuterquark'] },
   sahne: { sorts: ['Schlagsahne 30 %', 'Kochsahne', 'Sprühsahne', 'Saure Sahne'] },
+  fleisch: { sorts: ['Hackfleisch', 'Schnitzel', 'Gulasch', 'Hähnchenbrust', 'Steak', 'Braten', 'Geschnetzeltes'], brands: ['Rind', 'Schwein', 'Geflügel', 'Bio'] },
+  obst: { sorts: ['Äpfel', 'Bananen', 'Trauben', 'Mandarinen', 'Birnen', 'Beeren'] },
+  gemuese: { sorts: ['Gurke', 'Tomaten', 'Paprika', 'Zucchini', 'Möhren', 'Brokkoli', 'Salat'] },
+  getraenke: { sorts: ['Wasser', 'Saft', 'Cola', 'Limo', 'Bier', 'Eistee'] },
   wurst: { sorts: ['Aufschnitt', 'Salami', 'Schinken', 'Lyoner', 'Bierschinken', 'Leberwurst', 'Wiener', 'Bratwurst'] },
   aufschnitt: { sorts: ['gemischt', 'Salami', 'Kochschinken', 'Lyoner', 'Bierschinken', 'Geflügel'] },
   schinken: { sorts: ['Kochschinken', 'Lachsschinken', 'Rohschinken', 'Schwarzwälder', 'Schinkenwürfel'] },
@@ -65,6 +69,14 @@ export function varietiesFor(name: string): Variety | null {
   if (n.includes(' ')) return null; // "Bio Eier", "Gouda jung": schon genauer
   for (const k of KEYS) if (n === k || n === k + 'n' || n === k + 's' || n === k + 'e' || n + 'n' === k || n + 'e' === k || n + 'er' === k) return V[k];
   return null;
+}
+
+/** Für „Produkt wählen“: auch bei genaueren Namen nach dem Grundwort schauen ("Weizen Toast" -> Toast). */
+export function varietiesForAny(name: string): Variety | null {
+  const exact = varietiesFor(name);
+  if (exact) return exact;
+  const words = normalize(name).split(' ');
+  return words.length > 1 ? varietiesFor(words[words.length - 1]) : null;
 }
 
 /** Ganze Packung statt 1 Stück, wenn keine Menge gesagt wurde (z. B. "Eier" -> 10 Stk). */

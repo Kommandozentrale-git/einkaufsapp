@@ -51,7 +51,7 @@ export function SaveTab({ backend, household, savings, offers, allStores, goTour
               <p class="eyebrow">Größtes Sparpotenzial</p>
               <h2>{best.stores.join(' + ')}</h2>
               <div class="hero-nums">
-                <div><span class="num">{euro(best.total)}</span><span class="lbl">ca. Einkauf</span></div>
+                <div><span class="num">{euro(best.total)}</span><span class="lbl">ca. Einkauf{(() => { const n = [...best.assignment.values()].filter(Boolean).length; return n < openCount ? ` für ${n} von ${openCount} Artikeln` : ''; })()}</span></div>
                 <div><span class="num save">{euro(best.savings)}</span><span class="lbl">gespart</span></div>
               </div>
               <button class="btn light big" onClick={() => choose(best.stores)}>Diese Geschäfte wählen</button>
@@ -134,7 +134,7 @@ export function SaveTab({ backend, household, savings, offers, allStores, goTour
 function PlanRow({ plan, onChoose }: { plan: Plan; onChoose: () => void }) {
   return (
     <li class="card row between">
-      <div><strong>{plan.stores.join(' + ')}</strong><div class="muted small">ca. {euro(plan.total)} · <span class="save">{euro(plan.savings)} gespart</span></div></div>
+      <div><strong>{plan.stores.join(' + ')}</strong><div class="muted small">ca. {euro(plan.total)} für {[...plan.assignment.values()].filter(Boolean).length} Artikel · <span class="save">{euro(plan.savings)} gespart</span></div></div>
       <button class="btn small" onClick={onChoose}>Wählen</button>
     </li>
   );

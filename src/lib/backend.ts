@@ -15,6 +15,8 @@ export interface Household {
   maxStores: number;
   /** Was der Haushalt schon gekauft hat: für Schnellauswahl und Vorschläge. */
   history: Record<string, HistoryEntry>;
+  /** Gelernte Reihenfolge der Warengruppen je Geschäft (beim Abhaken im Einkaufsmodus) */
+  shopOrder?: Record<string, string[]>;
 }
 
 export interface HistoryEntry { name: string; unit: Unit; qty: number; n: number; t: number; pref?: Preference }
@@ -53,6 +55,8 @@ export interface FavoriteDoc {
   image?: string;
   /** Läden, in denen es das Produkt laut Produktdatenbank gibt */
   stores?: string[];
+  /** true: nur genau diese Marke; false: auch ähnliche anderer Marken; fehlt: noch nicht gefragt */
+  onlyBrand?: boolean;
   addedBy: string;
   createdAt: number;
 }
@@ -75,7 +79,7 @@ export interface Backend {
   renewCode(hid: string, uid: string, oldCode: string, ownCode?: string): Promise<string>;
   leaveHousehold(user: User, hid: string): Promise<void>;
   watchHousehold(hid: string, cb: (h: Household | null) => void): Unsub;
-  updateHousehold(hid: string, patch: Partial<Pick<Household, 'name' | 'places' | 'selectedStores' | 'maxStores'>>): Promise<void>;
+  updateHousehold(hid: string, patch: Partial<Pick<Household, 'name' | 'places' | 'selectedStores' | 'maxStores' | 'shopOrder'>>): Promise<void>;
 
   watchItems(hid: string, cb: (items: ItemDoc[]) => void): Unsub;
   addItems(hid: string, uid: string, items: { name: string; qty: number; unit: Unit; note?: string; pick?: ItemPick | null }[]): Promise<void>;

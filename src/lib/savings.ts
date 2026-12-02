@@ -1,5 +1,6 @@
 // Ordnet Angebote den Artikeln zu, rechnet Kosten und Ersparnis und findet die beste Geschäftskombination.
 import type { Unit } from './parser';
+import { categorize, isItemWord } from './categories';
 
 export interface Offer {
   id: string;
@@ -67,11 +68,64 @@ export function priceKey(name: string): string {
  * Passt ein Angebot zu einem Artikel? Deutsche Komposita haben das Grundwort am Ende:
  * "Vollmilch" passt zu "Milch", "Milchschokolade" nicht.
  */
+/** Packungsgröße aus Preis und Grundpreis: 3,99 € bei 15,96 €/kg = 250 g. Die Quelle liefert sonst nur "1 kg" (die Bezugsgröße). */
+export function packFromRef(price: number, refPrice?: number, refUnit?: 'kg' | 'l'): string | undefined {
+  if (!refPrice || !refUnit || refPrice <= 0) return undefined;
+  const amount = price / refPrice; // in kg bzw. l
+  if (!Number.isFinite(amount) || amount <= 0 || amount > 50) return undefined;
+  const small = refUnit === 'kg' ? 'g' : 'ml';
+  if (amount < 1) {
+    const v = amount * 1000;
+    const r = v >= 100 ? Math.round(v / 5) * 5 : Math.round(v);
+    return `${r} ${small}`;
+  }
+  const r = Math.round(amount * 100) / 100;
+  return `${String(r).replace('.', ',')} ${refUnit}`;
+}
+
+/** Angebot aufbereiten: falsche Packungsangabe "1 kg"/"1 l" durch die echte ersetzen. */
+export function fixOffer<T extends Offer>(o: T): T {
+  // Platzhalter der Quelle für „keine Marke“ nie anzeigen
+  if (/thisisnobrand/i.test(o.title) || /thisisnobrand/i.test(o.brand ?? '')) {
+    o = { ...o, title: o.title.replace(/thisisnobrand\d*\s*/gi, '').trim(), brand: /thisisnobrand/i.test(o.brand ?? '') ? undefined : o.brand };
+  }
+  if (o.refPrice && o.refUnit && (!o.packSize || /^1 (kg|l)$/i.test(o.packSize))) {
+    const p = o.refUnit === 'kg' || o.refUnit === 'l' ? packFromRef(o.price, o.refPrice, o.refUnit) : undefined;
+    if (p) return { ...o, packSize: p };
+  }
+  if (o.packSize && /^1 stk$/i.test(o.packSize)) return { ...o, packSize: undefined };
+  return o;
+}
+
+/** Wörter, die nichts über die Produktart sagen ("Original", "Classic" …). */
+export const FILLER_WORDS = new Set(['original', 'classic', 'klassik', 'klassisch', 'natur', 'naturell', 'zero', 'light', 'extra', 'fein', 'frisch', 'premium', 'taste', 'sorte', 'mild', 'neu', 'new', 'family', 'familie', 'pack', 'packung', 'mini', 'maxi', 'gross', 'klein', 'beste', 'deluxe', 'gold', 'traditionell', 'hausmacher', 'art', 'nach', 'mit', 'und', 'ohne', 'der', 'die', 'das', 'von', 'company', 'gmbh', 'markenqualitaet', 'qualitaet', 'feinste', 'selection', 'edition', 'limited', 'style', 'pur']);
+
+/** Andere Namen für dieselbe Sache, wie sie in Prospekten stehen. */
+const SYNONYMS: Record<string, string[]> = {
+  klopapier: ['toilettenpapier'], toilettenpapier: ['klopapier'],
+  kuechenrolle: ['kuechentuecher', 'kuechenrollen', 'kuechenpapier'], kuechenpapier: ['kuechentuecher', 'kuechenrolle'],
+  zahnpasta: ['zahncreme'], zahncreme: ['zahnpasta'],
+  haehnchenbrust: ['haehnchenbrustfilet'], haehnchen: ['haehnchenbrustfilet', 'haehnchenschenkel'],
+  hackfleisch: ['hack'], hack: ['hackfleisch'],
+  spuelmaschinentabs: ['geschirrreiniger', 'spuelmaschinentabs'], tabs: ['geschirrreiniger'],
+  semmeln: ['broetchen'], broetchen: ['semmeln'],
+  limo: ['limonade'], sprudel: ['mineralwasser'], mineralwasser: ['wasser'],
+};
+
+/** Wörter im Angebot, die eine ganz andere Art Produkt anzeigen (Geräte, Babynahrung …), außer der Artikel nennt sie selbst. */
+const KIND_WORDS = new Set(['feuchtes', 'kuehltonne', 'zahnbuerste', 'toaster', 'kocher', 'maschine', 'spender', 'halter', 'milupa', 'hipp', 'bebivita', 'alete', 'knusperkringel', 'quetschie', 'gutschein', 'kalender', 'tasse', 'becher-set', 'dekoration', 'deko']);
+
+/** Vorsilben bzw. Wörter, die aus dem Grundwort etwas anderes machen. */
+const OTHER_THING = new Set(['butter', 'wachtel', 'lauch', 'kau', 'hunde', 'katzen', 'kokos', 'mandel', 'hafer', 'soja', 'reis', 'kondens', 'sonnen', 'creme', 'kraeuter', 'knoblauch', 'tomatenmark', 'trink', 'leber', 'kinder', 'baby', 'brat', 'toaster', 'zahn', 'gesichts', 'handwasch', 'koerper', 'duft', 'wein', 'essig', 'eis', 'puder', 'gelier', 'kandis', 'apfel', 'speise', 'fleisch', 'gemuese', 'nudel', 'senf', 'paprika']);
+
+/** Namen von Geschäften: sind keine Artikel (z. B. versehentlich gesprochenes "Norma"). */
+export const CHAIN_WORDS = new Set(['aldi', 'lidl', 'rewe', 'edeka', 'netto', 'penny', 'kaufland', 'norma', 'globus', 'rossmann', 'dm', 'mueller', 'marktkauf', 'tegut', 'ecenter']);
+
 export function offerMatchesItem(offer: Offer, itemName: string): boolean {
-  const words = normalize(itemName).split(' ').filter((w) => w.length >= 2);
+  const words = normalize(itemName).split(' ').filter((w) => w.length >= 2 && !FILLER_WORDS.has(w));
   if (!words.length) return false;
   const last = words[words.length - 1];
-  const heads = [...new Set([last, stem(last)])].filter((h) => h.length >= 3);
+  const heads = [...new Set([last, stem(last), ...(SYNONYMS[last] ?? [])])].filter((h) => h.length >= 3);
   const others = words.slice(0, -1).map(stem);
   const raw = normalize(`${offer.title}`).split(' ');
   const tokens = [...new Set([...raw, ...raw.map((t) => stem(t))])];
@@ -79,7 +133,31 @@ export function offerMatchesItem(offer: Offer, itemName: string): boolean {
   const brandWords = new Set(normalize(offer.brand ?? '').split(' ').filter(Boolean));
   const productRaw = raw.filter((t) => !brandWords.has(t));
   const productTokens = [...new Set([...productRaw, ...productRaw.map((t) => stem(t))])];
-  const headHit = productTokens.some((t) => heads.some((h) => t.endsWith(h)));
+  // Genau das Wort (auch Mehrzahl) oder ein zusammengesetztes Wort, das dieselbe Sache ist ("Vollmilch" ja, "Buttermilch" nein)
+  // Mehrzahl ja ("Tomaten"), aber kein "Toaster" für "Toast"
+  const plural = (t: string) => t.replace(/(en|n|e|s)$/, '');
+  // "Eier-Spätzle": das Wort vor dem Bindestrich ist nur Beiwort
+  const titleLow = offer.title.toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss');
+  const isPrefixPart = (t: string) => new RegExp(`(^|[^a-z])${t}-[a-z]`).test(titleLow);
+  if ([...KIND_WORDS].some((k) => titleLow.includes(k) && !normalize(itemName).includes(k))) return false;
+  const exactHit = productRaw.some((t) => !isPrefixPart(t) && heads.some((h) => t === h || plural(t) === h || plural(t) === plural(h)));
+  let headHit = exactHit;
+  // Marke ist zugleich die Produktart ("Coca-Cola Original Taste" ist Cola), solange kein anderes Produktwort dabei ist
+  if (!headHit && raw.some((t) => heads.includes(t) && !isPrefixPart(t)) && !productRaw.some((t) => t.length >= 4 && isItemWord(t))) headHit = true;
+  if (!headHit) {
+    const comp = productRaw.filter((t) => heads.some((h) => t.endsWith(h) && t.length > h.length));
+    headHit = comp.some((t) => {
+      const h = heads.find((x) => t.endsWith(x))!;
+      const prefix = t.slice(0, t.length - h.length);
+      if (OTHER_THING.has(prefix) || OTHER_THING.has(t)) return false;
+      return true;
+    });
+    // Zusammengesetztes Wort: Warengruppe muss passen ("Lauchzwiebeln" ist Gemüse, "Kauwürstchen" Tierbedarf)
+    if (headHit) {
+      const ci = categorize(itemName).id, co = categorize(offer.title).id;
+      if (ci !== co && co !== 'sonstiges') headHit = false;
+    }
+  }
   if (!headHit) return false;
   // Zusätzliche Wörter (z. B. "Bio" in "Bio Eier") sollen auch vorkommen
   return others.every((o) => tokens.some((t) => t.includes(o)));
@@ -169,12 +247,18 @@ export function analyzeItem(item: Item, offers: StoreOffer[], known: Map<string,
     baseline = round2(kp.price * convertQty(item.qty, item.unit, kp.unit));
     baselineSource = 'eigener Preis';
   } else {
-    const regular = all.map(({ o }) => regularCostForOffer(item, o)).filter((x): x is number => x !== null);
-    if (regular.length) {
+    // Ersparnis nur gegen den statt-Preis desselben Angebots (bzw. der günstigsten passenden), nie gegen fremde Produkte
+    const own = matches.length ? regularCostForOffer(item, matches[0].o) : null;
+    const regular = matches.slice(0, 3).map(({ o }) => regularCostForOffer(item, o)).filter((x): x is number => x !== null);
+    if (own !== null) {
+      baseline = own;
+      baselineSource = 'statt-Preis';
+    } else if (regular.length) {
       baseline = median(regular);
       baselineSource = 'statt-Preis';
     } else if (matches.length) {
-      baseline = round2(Math.max(...all.map((m) => m.cost)));
+      // Kein Normalpreis bekannt: Preis zählt für die Summe, aber keine erfundene Ersparnis
+      baseline = matches[0].cost;
       baselineSource = 'Angebotsdurchschnitt';
     }
   }
@@ -236,6 +320,12 @@ export function evaluatePlan(stores: string[], analyses: ItemAnalysis[]): Plan {
       // Bei Gleichstand trotzdem dem Geschäft mit Angebot zuordnen: dort ist der Preis sicher bekannt
       if (b && (b.cost < bestCost || (bestStore === null && b.cost <= bestCost))) { bestCost = b.cost; bestStore = s; }
     }
+    if (bestStore === null) {
+      // In diesen Geschäften kein Angebot: nur mit eigenem Preis in die Summe, nie mit geschätztem Normalpreis
+      assignment.set(a.item.id, null);
+      if (a.baselineSource === 'eigener Preis') total += a.baseline;
+      continue;
+    }
     total += bestCost;
     savings += a.baseline - bestCost;
     assignment.set(a.item.id, bestStore);
@@ -268,7 +358,9 @@ export function computeSavings(
   }
   // Pläne, in denen ein Geschäft nichts beiträgt, sind überflüssig
   const useful = plans.filter((p) => p.stores.every((s) => [...p.assignment.values()].includes(s)));
-  useful.sort((a, b) => a.total - b.total || a.stores.length - b.stores.length);
+  // Größte Ersparnis zuerst; bei Gleichstand: mehr Artikel mit Preis, dann günstiger, dann weniger Geschäfte
+  const covered = (p: Plan) => [...p.assignment.values()].filter(Boolean).length;
+  useful.sort((a, b) => b.savings - a.savings || covered(b) - covered(a) || a.total - b.total || a.stores.length - b.stores.length);
 
   const topItems = analyses
     .filter((a) => a.baseline !== null && a.offers.length)
@@ -289,7 +381,16 @@ export function storeName(chain: string, place: string): string {
 export function isOfferValid(o: Offer, today = new Date()): boolean {
   const d = today.toISOString().slice(0, 10);
   if (o.to && o.to.slice(0, 10) < d) return false;
+  if (o.from && o.from.slice(0, 10) > d) return false; // beginnt erst später
   return true;
+}
+
+/** Beginnt in den nächsten Tagen (nicht heute)? */
+export function isOfferUpcoming(o: Offer, today = new Date(), days = 7): boolean {
+  const d = today.toISOString().slice(0, 10);
+  const until = new Date(today.getTime() + days * 86400000).toISOString().slice(0, 10);
+  const f = o.from?.slice(0, 10);
+  return !!f && f > d && f <= until;
 }
 
 export function euro(n: number): string {

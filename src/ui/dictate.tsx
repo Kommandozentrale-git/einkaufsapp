@@ -1,7 +1,7 @@
 // Diktieren über die Tastatur: funktioniert auf jedem iPhone und Android, auch als Homebildschirm-App.
 // Zeigt, was gerade erkannt wird (Artikel mit Mengen), bevor es auf die Liste kommt.
 import { formatQty, parseShoppingText } from '../lib/parser';
-import { isIOS, micHelp } from '../lib/speech';
+import { inAppBrowser, isIOS, micHelp } from '../lib/speech';
 
 export function DictateHint({ text, note, onClose, blocked }: { text: string; note: string; onClose: () => void; blocked?: boolean }) {
   const parsed = text.trim() ? parseShoppingText(text) : [];
@@ -11,6 +11,9 @@ export function DictateHint({ text, note, onClose, blocked }: { text: string; no
         <strong>🎤 {note}</strong>
         <button class="link" onClick={onClose} aria-label="Hinweis schließen">✕</button>
       </div>
+      {inAppBrowser() && !parsed.length && (
+        <p class="small" data-testid="inapp-hint"><strong>Tipp:</strong> Die App ist gerade in einer anderen App geöffnet, dort geht die Spracheingabe oft nicht. Unten auf {isIOS() ? 'das Kompass-Symbol' : '„⋮“'} tippen und „In {isIOS() ? 'Safari' : 'Chrome'} öffnen“ wählen, am besten dann zum Homebildschirm hinzufügen.</p>
+      )}
       {blocked && !parsed.length && (
         <div class="mic-help" data-testid="mic-help">
           <p class="small"><strong>Mikrofon freigeben, dann geht die Spracheingabe direkt:</strong></p>

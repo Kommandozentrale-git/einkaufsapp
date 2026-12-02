@@ -57,7 +57,8 @@ async function newPhone(device, ctxOpts = {}) {
   await ctx.route('**/data/stores/*.json', (route) => route.fulfill({ status: 404, body: '' })); // Geschäfte je Ort: eigene Unit-Tests
   await ctx.route('**/data/offers/*.json', (route) => {
     const f = path.join(fixtures, path.basename(new URL(route.request().url()).pathname));
-    if (fs.existsSync(f)) route.fulfill({ path: f, contentType: 'application/json' }); else route.fulfill({ status: 404, body: '' });
+    const morgen = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
+    if (fs.existsSync(f)) route.fulfill({ body: fs.readFileSync(f, 'utf8').replaceAll('__MORGEN__', morgen), contentType: 'application/json' }); else route.fulfill({ status: 404, body: '' });
   });
   return ctx;
 }
@@ -145,6 +146,15 @@ await step('Angebots-Hinweis an Artikeln', async () => {
   else assert.ok(await row(page, 'Butter').locator('.tile-price.coupon').count());
   await page.getByTestId('summary').waitFor();
   await shot(page, '04-liste');
+});
+
+await step('Lieber warten: Butter wird morgen günstiger, späteres Angebot zählt noch nicht', async () => {
+  await row(page, 'Butter').getByTestId('soon').filter({ hasText: 'morgen' }).waitFor();
+  const t = await row(page, 'Butter').getByTestId('soon').getAttribute('title') ?? await row(page, 'Butter').getByTestId('soon').innerText();
+  assert.match(t, VARIANT === 'v3' ? /morgen/ : /Netto .*1,29.*0,50/);
+  assert.equal(await row(page, 'Milch').getByTestId('soon').count(), 0);
+  await page.waitForTimeout(200);
+  await shot(page, '12-lieber-warten');
 });
 
 await step('Menge mit Plus und Minus ändern', async () => {
@@ -246,6 +256,17 @@ await step('Geschäfte wählen führt zur Tour', async () => {
   await shot(page, '06-tour');
 });
 
+await step('Liste, Tour und Sparen zeigen dieselbe Summe', async () => {
+  await page.getByRole('button', { name: /^Tour/ }).click();
+  const tourHead = await page.locator('.topbar').innerText();
+  const m = tourHead.match(/ca\.\s*([\d.,]+)/);
+  assert.ok(m, 'Tour-Summe fehlt: ' + tourHead);
+  await page.getByRole('button', { name: /^Liste/ }).click();
+  const sum = await page.getByTestId('summary').innerText();
+  assert.ok(sum.includes(m[1]), `Liste ${sum} vs Tour ${m[1]}`);
+  await page.getByRole('button', { name: /^Tour/ }).click();
+});
+
 await step('In der Tour abhaken', async () => {
   await page.getByRole('button', { name: 'Kaffee abhaken' }).click();
   await page.getByRole('button', { name: 'Kaffee abhaken' }).waitFor({ state: 'detached' });
@@ -283,6 +304,12 @@ await step('Produkt wählen: genaues Angebot und Geschäft festlegen', async () 
   await page.waitForTimeout(400);
   await shot(page, '08-produkt-waehlen');
   await dlg.getByRole('button', { name: /Dallmayr Prodomo Kaffee/ }).click();
+  // Genaues Angebot ansehen, dann übernehmen
+  const det = page.getByRole('dialog', { name: /Angebot Dallmayr Prodomo Kaffee/ });
+  await det.getByText('Edeka Hofheim i. UFr.').first().waitFor();
+  await det.getByText('7,99 €').waitFor();
+  await shot(page, '08b-angebot-genau');
+  await det.getByRole('button', { name: 'Dieses Angebot nehmen' }).click();
   await dlg.waitFor({ state: 'detached' });
   await noteOf(page, 'Kaffee').filter({ hasText: 'Dallmayr' }).waitFor();
   await row(page, 'Kaffee').filter({ hasText: '5,49' }).waitFor();
@@ -311,7 +338,14 @@ await step('Favorit per Strichcode-Foto: Produkt erkannt, Angebot und Läden', a
   await draft.getByRole('button', { name: 'Als Favorit speichern' }).click();
   const fav = page.getByTestId('favorite').filter({ hasText: 'Frische Vollmilch' });
   await fav.getByText('Im Angebot: Edeka Hofheim i. UFr. · 0,99 €').waitFor();
-  await fav.getByText('Gibt es meist bei: Edeka, Rewe').waitFor();
+  await fav.getByText('deutschlandweit z. B. bei: Edeka, Rewe').waitFor();
+  // Marke: nachfragen, danach nur noch diese Marke
+  await fav.getByTestId('brand-ask').getByText('Nur Weihenstephan?').waitFor();
+  await fav.getByRole('button', { name: 'Nur Weihenstephan', exact: true }).click();
+  await fav.getByRole('button', { name: 'Nur Weihenstephan, ändern' }).waitFor();
+  await fav.getByText('Im Angebot: Edeka Hofheim i. UFr. · 0,99 €').waitFor();
+  await fav.getByRole('button', { name: 'Nur Weihenstephan, ändern' }).click();
+  await fav.getByRole('button', { name: 'Auch andere Marken, ändern' }).waitFor();
   await shot(page, '10-favoriten');
   await fav.getByRole('button', { name: 'Auf die Liste' }).click();
   await fav.getByRole('button', { name: 'Steht auf der Liste' }).waitFor();
@@ -449,6 +483,31 @@ await step('Sprache bleibt stumm: Ausweg über Tastatur-Diktat, wird gemerkt', a
   await shot(page, '11-mikrofon-freigeben');
   await page.getByRole('button', { name: 'Hinweis schließen' }).click();
   assert.equal(await page.evaluate(() => localStorage.getItem('einkaufsapp-sprache-tastatur')), null);
+});
+
+await step('Einkaufsmodus: groß abhaken, Wagen zählt mit, Reihenfolge des Ladens wird gelernt', async () => {
+  await page.getByRole('button', { name: /^Liste/ }).click();
+  await page.getByTestId('shop-start').click();
+  const shop = page.getByRole('dialog', { name: 'Einkaufen' });
+  const names = await shop.getByTestId('shop-item').locator('strong').allInnerTexts();
+  assert.ok(names.length >= 3, 'zu wenige Artikel: ' + names.join(','));
+  const a = names[names.length - 1], b = names[0];
+  await shop.getByRole('button', { name: `${a} in den Wagen` }).click();
+  await shop.getByText(`1 von ${names.length} im Wagen`).waitFor();
+  await shop.getByRole('button', { name: `${b} in den Wagen` }).click();
+  await shop.getByText(`2 von ${names.length} im Wagen`).waitFor();
+  await page.waitForTimeout(200);
+  await shot(page, '13-einkaufsmodus');
+  await shop.getByRole('button', { name: `${a} zurück auf die Liste` }).click();
+  await shop.getByRole('button', { name: `${b} zurück auf die Liste` }).click();
+  await shop.getByText(`0 von ${names.length} im Wagen`).waitFor();
+  await shop.getByRole('button', { name: 'Einkauf beenden' }).click();
+  await shop.waitFor({ state: 'detached' });
+  await page.waitForTimeout(500);
+  await page.getByTestId('shop-start').click();
+  const first = await shop.getByTestId('shop-item').first().locator('strong').innerText();
+  assert.equal(first, a, 'gelernte Reihenfolge: zuerst ' + a + ', war ' + first);
+  await shop.getByRole('button', { name: 'Einkauf beenden' }).click();
 });
 
 let code = '';

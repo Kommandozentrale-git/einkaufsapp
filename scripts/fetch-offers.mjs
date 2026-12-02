@@ -53,7 +53,8 @@ export function mapOffer(r, term) {
   const advertiser = r.advertisers?.[0]?.name ?? r.retailer?.name;
   const price = Number(r.price);
   if (!advertiser || !Number.isFinite(price) || price <= 0) return null;
-  const brand = r.brand?.name ?? r.product?.brand?.name ?? '';
+  const brandRaw = r.brand?.name ?? r.product?.brand?.name ?? '';
+  const brand = /thisisnobrand/i.test(brandRaw) ? '' : brandRaw; // Platzhalter der Quelle für „keine Marke“
   const product = r.product?.name ?? '';
   const title = [brand, product].filter(Boolean).join(' ').trim() || (r.description ?? '').split('\n')[0].slice(0, 80);
   const unitName = String(r.unit?.shortName ?? r.unit?.name ?? '').toLowerCase();
@@ -62,7 +63,11 @@ export function mapOffer(r, term) {
   const vd = r.validityDates?.[0] ?? {};
   const text = `${r.description ?? ''} ${r.requiresLoyalityMembership ? 'kundenkarte' : ''} ${r.requiresLoyaltyMembership ? 'kundenkarte' : ''}`;
   const couponMatch = text.match(COUPON_RE);
-  const quantity = r.quantity && unitName ? `${r.quantity} ${unitName}` : undefined;
+  // Die Quelle nennt bei "quantity" meist die Bezugsgröße (1 kg), nicht die Packung: aus Preis/Grundpreis ausrechnen
+  const amount = refUnit && refPrice > 0 ? price / refPrice : 0;
+  const quantity = amount > 0 && amount <= 50
+    ? (amount < 1 ? `${Math.round(amount * 1000 / (amount >= 0.1 ? 5 : 1)) * (amount >= 0.1 ? 5 : 1)} ${refUnit === 'kg' ? 'g' : 'ml'}` : `${String(Math.round(amount * 100) / 100).replace('.', ',')} ${refUnit}`)
+    : (r.quantity > 1 && unitName ? `${r.quantity} ${unitName}` : undefined);
   return {
     id: String(r.id),
     title,
