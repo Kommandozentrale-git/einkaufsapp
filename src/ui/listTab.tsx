@@ -265,7 +265,7 @@ export function ListTab({ backend, user, household, items, savings, toast, varia
       {open.length > 0 && plan && plan.total > 0 && (
         <button class="summary" onClick={goSave} data-testid="summary">
           <span><strong>{open.length}</strong> {open.length === 1 ? 'Artikel' : 'Artikel'}</span>
-          <span>ca. <strong>{euro(plan.total)}</strong>{(() => { const n = open.filter((i) => plan.assignment.get(i.id)).length; return n < open.length ? <span class="muted small"> für {n} mit Preis</span> : null; })()}</span>
+          <span>ca. <strong>{euro(plan.total)}</strong>{(() => { const n = open.filter((i) => plan.assignment.get(i.id)).length; return n < open.length ? <span class="muted small"> · {open.length - n} ohne bekannten Preis</span> : null; })()}</span>
           {plan.savings > 0 && <span class="save">{euro(plan.savings)} gespart</span>}
         </button>
       )}

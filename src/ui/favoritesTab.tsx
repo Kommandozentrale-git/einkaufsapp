@@ -26,6 +26,7 @@ export function FavoritesTab({ backend, user, household, items, offers, upcoming
   const [name, setName] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);
   const nameRef = useRef<HTMLInputElement>(null);
+  const [cmp, setCmp] = useState<{ f: FavoriteDoc; o: StoreOffer; soon: boolean; exact: boolean } | null>(null);
   // Wohin kommt ein neues Produkt? Gemerkt pro Handy
   const [dest, setDestS] = useState<'fav' | 'list' | 'both'>(() => { try { return (localStorage.getItem('einkaufsapp-ziel') as 'fav') || 'fav'; } catch { return 'fav'; } });
   const setDest = (d: typeof dest) => { setDestS(d); try { localStorage.setItem('einkaufsapp-ziel', d); } catch { /* egal */ } };
@@ -237,9 +238,9 @@ export function FavoritesTab({ backend, user, household, items, offers, upcoming
                 )}
                 {best ? (
                   <div class="fav-offers" data-testid="fav-offer">
-                    <span class={`badge ${best.offer.coupon ? 'coupon' : ''}`} title="Mit „Auf die Liste“ wird genau dieses Angebot übernommen">
-                      {best.exact ? 'Im Angebot' : 'Ähnlich im Angebot'}: {best.offer.store} · {euro(best.offer.price)}{best.offer.coupon ? ` · ${best.offer.couponHint ?? 'mit App/Karte'}` : ''}
-                    </span>
+                    <button class={`badge tap ${best.offer.coupon ? 'coupon' : ''}`} data-testid="fav-offer-open" onClick={() => setCmp({ f, o: best.offer, soon: false, exact: best.exact })} aria-label={`Vergleichen: ${best.offer.title} bei ${best.offer.store}`}>
+                      {best.exact ? 'Im Angebot' : 'Ähnlich im Angebot'}: {best.offer.store} · {euro(best.offer.price)}{best.offer.coupon ? ` · ${best.offer.couponHint ?? 'mit App/Karte'}` : ''}<span class="offer-title">{best.offer.title}{best.offer.packSize ? ` (${best.offer.packSize})` : ''} ›</span>
+                    </button>
                     {found.length > 1 && (
                       <details>
                         <summary class="small">{found.length - 1} weitere {found.length === 2 ? 'Angebot' : 'Angebote'} zum Auswählen</summary>
@@ -259,10 +260,10 @@ export function FavoritesTab({ backend, user, household, items, offers, upcoming
                   <p class="small muted">Gerade in keinem Prospekt an euren Orten.</p>
                 ) : null}
                 {!soon[0] && st.soonAll[0] && (
-                  <p class="small muted" data-testid="fav-soon-same">⏳ Ab {dayLabel(st.soonAll[0].offer.from ?? '')} auch bei {st.soonAll[0].offer.store} im Angebot · {euro(st.soonAll[0].offer.price)}{best && st.soonAll[0].offer.price >= best.offer.price - 0.09 ? ' (nicht günstiger als jetzt)' : ''}</p>
+                  <p class="small muted" data-testid="fav-soon-same">⏳ Ab {dayLabel(st.soonAll[0].offer.from ?? '')} auch bei {st.soonAll[0].offer.store} im Angebot · {euro(st.soonAll[0].offer.price)} · {st.soonAll[0].offer.title}{best && st.soonAll[0].offer.price >= best.offer.price - 0.09 ? ' (nicht günstiger als jetzt)' : ''}</p>
                 )}
                 {soon[0] && (
-                  <p class="soon-badge small" data-testid="fav-soon">⏳ Bald im Angebot: ab {dayLabel(soon[0].offer.from ?? '')} bei {soon[0].offer.store} · <strong>{euro(soon[0].offer.price)}</strong></p>
+                  <p class="soon-badge small tap" data-testid="fav-soon" role="button" tabIndex={0} onClick={() => setCmp({ f, o: soon[0].offer, soon: true, exact: soon[0].exact })}>⏳ Bald im Angebot: ab {dayLabel(soon[0].offer.from ?? '')} bei {soon[0].offer.store} · <strong>{euro(soon[0].offer.price)}</strong><span class="offer-title">{soon[0].offer.title}{soon[0].offer.packSize ? ` (${soon[0].offer.packSize})` : ''} ›</span></p>
                 )}
                 {f.paid && (
                   <p class="small muted" data-testid="fav-paid">
@@ -280,6 +281,7 @@ export function FavoritesTab({ backend, user, household, items, offers, upcoming
           })}
         </ul>
       )}
+      {cmp && <CompareSheet f={cmp.f} o={cmp.o} soon={cmp.soon} same={cmp.exact} onClose={() => setCmp(null)} onTake={onListNames.has(normalize(generalTerm(cmp.f.name, cmp.f.brand))) ? undefined : () => { onList(cmp.f, cmp.soon ? null : cmp.o); setCmp(null); }} />}
     </div>
   );
 }
@@ -288,4 +290,47 @@ function FavImage({ src, name }: { src?: string; name: string }) {
   const [bad, setBad] = useState(false);
   if (!src || bad) return <span class="fav-img emoji" aria-hidden="true">{emojiFor(name || '?')}</span>;
   return <img class="fav-img" src={src} alt="" onError={() => setBad(true)} />;
+}
+
+/** Links euer Produkt (Foto/Strichcode), rechts das Angebot wie im Prospekt: selbst sehen, ob es dasselbe ist. */
+function CompareSheet({ f, o, soon, same, onClose, onTake }: { f: FavoriteDoc; o: StoreOffer; soon: boolean; same: boolean; onClose: () => void; onTake?: () => void }) {
+  const d = (x?: string) => (x ? new Date(x.slice(0, 10) + 'T12:00:00').toLocaleDateString('de-DE', { weekday: 'short', day: 'numeric', month: 'numeric' }) : '');
+  return (
+    <div class="sheet-backdrop" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div class="sheet compare" role="dialog" aria-modal="true" aria-label="Produkt vergleichen">
+        <div class="row between">
+          <h2 class="sheet-title">Ist das dasselbe?</h2>
+          <button class="iconbtn ghost" aria-label="Schließen" onClick={onClose}><IconClose /></button>
+        </div>
+        <div class="compare-grid">
+          <div class="compare-col">
+            <p class="eyebrow">Euer Produkt</p>
+            <FavImage src={f.image} name={f.name} />
+            <strong>{f.name}</strong>
+            <dl class="offer-facts">
+              {f.brand && <><dt>Marke</dt><dd>{f.brand}</dd></>}
+              {f.quantity && <><dt>Packung</dt><dd>{f.quantity}</dd></>}
+              {f.code && <><dt>Strichcode</dt><dd>{f.code}</dd></>}
+              {f.paid && <><dt>Zuletzt bezahlt</dt><dd>{euro(f.paid.price)}{f.paid.store ? ` bei ${f.paid.store}` : ''}</dd></>}
+            </dl>
+          </div>
+          <div class="compare-col">
+            <p class="eyebrow">{soon ? 'Bald im Prospekt' : 'Im Prospekt'}</p>
+            <FavImage src={o.image} name={o.title} />
+            <strong>{o.title}</strong>
+            <dl class="offer-facts">
+              {o.brand && <><dt>Marke</dt><dd>{o.brand}</dd></>}
+              {o.packSize && <><dt>Packung</dt><dd>{o.packSize}</dd></>}
+              <dt>Preis</dt><dd><strong>{euro(o.price)}</strong>{o.oldPrice ? <> <s class="muted">{euro(o.oldPrice)}</s></> : null}</dd>
+              {o.refPrice && o.refUnit && <><dt>Grundpreis</dt><dd>{euro(o.refPrice)} je {o.refUnit}</dd></>}
+              <dt>Geschäft</dt><dd>{o.store}</dd>
+              {(o.from || o.to) && <><dt>Gültig</dt><dd>{o.from ? d(o.from) : ''}{o.to ? ` bis ${d(o.to)}` : ''}</dd></>}
+            </dl>
+          </div>
+        </div>
+        <p class={`small ${same ? 'save' : 'muted'}`}>{same ? 'Gleiche Marke wie euer Produkt. Packung und Sorte bitte selbst vergleichen.' : 'Andere Marke: ähnliches Produkt, nicht genau eures.'}</p>
+        {onTake && <button class="btn primary big" onClick={onTake}>{soon ? 'Auf die Liste' : 'Mit diesem Angebot auf die Liste'}</button>}
+      </div>
+    </div>
+  );
 }

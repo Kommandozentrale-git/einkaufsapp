@@ -249,12 +249,19 @@ export function matchesForItem<T extends Offer>(item: Pick<Item, 'name' | 'note'
     if (bySort.length) return bySort;
   }
   const all = offers.filter((o) => offerMatchesItem(o, item.name));
-  const words = normalize(note).split(' ').filter((w) => w.length >= 3 && !/\d/.test(w) && !FILLER_WORDS.has(w) && w !== 'eigenmarke');
+  // Notiz grenzt ein („ja! · Extra löslicher Kaffee“ → löslich). Wörter des Artikels selbst zählen dabei nicht.
+  const own = new Set(normalize(item.name).split(' '));
+  const words = normalize(note).split(' ').filter((w) => w.length >= 3 && !/\d/.test(w) && !FILLER_WORDS.has(w) && !NOTE_NOISE.has(w) && !own.has(w));
   if (!words.length) return all;
-  const stem = (w: string) => w.replace(/(en|e|n|s)$/, '');
+  const stem = (w: string) => w.replace(/(er|es|en|em|e|n|s)$/, '');
   const fit = all.filter((o) => { const t = normalize(`${o.title} ${o.brand ?? ''}`).replace(/ /g, ''); return words.some((w) => t.includes(stem(w))); });
-  return fit.length ? fit : all;
+  if (fit.length) return fit;
+  // Bei einer echten Sorte (löslich, Pads, Bohnen …) lieber nichts als etwas Unpassendes
+  return words.some((w) => STRICT_KIND.test(w)) ? [] : all;
 }
+
+const NOTE_NOISE = new Set(['eigenmarke', 'extra', 'original', 'classic', 'klassisch', 'neu', 'packung', 'stueck']);
+const STRICT_KIND = /^(loeslich|instant|pad|pads|kapsel|bohne|ganze|gemahlen|laktosefrei|alkoholfrei|zero|light|entkoffeiniert|vegan|glutenfrei)/;
 
 export function analyzeItem(item: Item, offers: StoreOffer[], known: Map<string, KnownPrice>): ItemAnalysis {
   const all = matchesForItem(item, offers)

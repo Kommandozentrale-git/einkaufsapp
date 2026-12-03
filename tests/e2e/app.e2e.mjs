@@ -378,6 +378,11 @@ await step('Foto ohne Strichcode: Name eintippen, eigenes Foto bleibt', async ()
   await page.getByRole('button', { name: 'Favorit speichern' }).click();
   await page.getByTestId('favorite').filter({ hasText: 'Butter' }).getByTestId('fav-offer').waitFor();
   await page.getByTestId('fav-overview').getByText(/jetzt im Angebot/).waitFor();
+  // Antippen zeigt euer Produkt neben dem Prospekt-Angebot
+  await page.getByTestId('favorite').filter({ hasText: 'Butter' }).getByTestId('fav-offer-open').click();
+  const cmp = page.getByRole('dialog', { name: 'Produkt vergleichen' });
+  await cmp.getByText('Im Prospekt').waitFor();
+  await cmp.getByRole('button', { name: 'Schließen' }).click();
   // Beim Anlegen wählen, wohin es kommt: nur Einkaufsliste
   await page.getByRole('button', { name: '🛒 Einkaufsliste' }).click();
   await page.getByLabel('Favorit eintippen').fill('Senf');
