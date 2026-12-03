@@ -4,6 +4,7 @@ export interface Feature { id: string; name: string; desc: string; status: 'stab
 export const FEATURES: Feature[] = [
   { id: 'favoriten', name: 'Favoriten mit Strichcode-Foto', desc: 'Lieblingsprodukte fotografieren, Produkt wird erkannt, Angebote dazu', status: 'stabil', default: true },
   { id: 'produktwahl', name: 'Produkt & Geschäft wählen', desc: 'Bei jedem Artikel genaue Sorte oder Angebot festlegen, App merkt es sich', status: 'stabil', default: true },
+  { id: 'bonfavoriten', name: 'Kassenbon füllt Favoriten', desc: 'Was auf einem eingelesenen Kassenbon steht, kommt mit bezahltem Preis in die Favoriten. So sieht die App, ob ein Angebot wirklich günstiger ist als sonst', status: 'Versuch', default: true },
   { id: 'sorten', name: 'Sorten- und Markenvorschläge', desc: 'Nach dem Hinzufügen z. B. bei Toast, Wasser oder Käse gängige Sorten und Marken zum Antippen; Eier gleich als ganze Packung', status: 'stabil', default: true },
   { id: 'warten', name: 'Lieber warten?', desc: 'Hinweis am Artikel, wenn er in den nächsten Tagen in euren Läden günstiger wird (laut Prospekt)', status: 'stabil', default: true },
   { id: 'einkaufsmodus', name: 'Einkaufsmodus', desc: 'Großer Knopf „Einkaufen“: Liste zum Abhaken im Laden, Erledigtes rutscht in den Wagen, Bildschirm bleibt an', status: 'stabil', default: true },

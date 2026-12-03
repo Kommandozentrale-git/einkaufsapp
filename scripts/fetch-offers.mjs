@@ -78,13 +78,24 @@ export function mapOffer(r, term) {
     refUnit,
     packSize: quantity,
     chain: normalizeChain(advertiser),
-    from: vd.from ? String(vd.from).slice(0, 10) : undefined,
+    from: vd.from ? berlinDay(vd.from) : undefined,
+    // Ende: letzter Tag steht bereits richtig vorn (…T22:59:59Z bzw. …T23:59Z)
     to: vd.to ? String(vd.to).slice(0, 10) : undefined,
     image: r.id ? `https://mg2de.b-cdn.net/api/v1/offers/${r.id}/images/default/0/small.webp` : undefined,
     coupon: couponMatch ? true : undefined,
     couponHint: couponMatch ? couponHint(text, advertiser) : undefined,
     terms: [term],
   };
+}
+
+/** Marktguru liefert Zeitpunkte in UTC („2026-11-29T23:00:00Z“ = Montag 0 Uhr in Deutschland).
+ *  Nur die ersten 10 Zeichen zu nehmen ergab einen Tag zu früh (Angebote „ab Sonntag“). */
+export function berlinDay(v) {
+  const s = String(v);
+  if (!/T\d/.test(s)) return s.slice(0, 10);
+  const d = new Date(s);
+  if (isNaN(d)) return s.slice(0, 10);
+  return d.toLocaleDateString('sv-SE', { timeZone: 'Europe/Berlin' });
 }
 
 function couponHint(match, chain) {

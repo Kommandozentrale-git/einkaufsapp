@@ -7,7 +7,7 @@ describe('Angebotsabruf: Daten umwandeln', () => {
     id: 12345, price: 0.99, oldPrice: 1.29, referencePrice: 0.99, quantity: 1,
     unit: { shortName: 'l' }, description: 'Frische Vollmilch 3,5 % Fett',
     brand: { name: 'Weihenstephan' }, product: { name: 'Frische Vollmilch' },
-    advertisers: [{ name: 'EDEKA' }], validityDates: [{ from: '2026-12-01T00:00:00Z', to: '2026-12-06T23:59:00Z' }],
+    advertisers: [{ name: 'EDEKA' }], validityDates: [{ from: '2026-11-30T23:00:00Z', to: '2026-12-06T22:59:59Z' }],
   };
   it('übernimmt Preis, statt-Preis, Grundpreis und Laufzeit', () => {
     const o = mapOffer(raw, 'milch');

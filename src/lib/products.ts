@@ -1,7 +1,7 @@
 // Produkte per Foto: Strichcode aus dem Bild lesen und Name, Marke und Bild in Open Food Facts nachschlagen
 // (freie Produktdatenbank, kostenlos, ohne Konto). Dazu passende Angebote aus den Prospekten finden.
 import type { FavoriteDoc } from './backend';
-import { isItemWord } from './categories';
+import { categorize, isItemWord } from './categories';
 import type { StoreOffer } from './savings';
 import { FILLER_WORDS, normalize, offerMatchesItem } from './savings';
 
@@ -90,12 +90,21 @@ export function brandCore(brand?: string): string {
 }
 
 /** Allgemeiner Begriff für die Angebotssuche, z. B. "Weihenstephan H-Milch 3,5%" -> "Milch", "Coca-Cola Original" -> "Cola". */
+const FLAVOR = /^(schoko|vanille|erdbeer|erdbeere|himbeer|kirsch|karamell|caramel|zitrone|nuss|haselnuss|kokos|mango|pfirsich|apfel|banane|honig|zimt|minze|frucht|fruechte)$/;
+
+/** Steht die Marke als eigenes Wort im Text? („ja!“ steckt nicht in „Jacobs“) */
+export function hasBrand(text: string, brand: string): boolean {
+  return !!brand && (' ' + normalize(text) + ' ').includes(' ' + brand + ' ');
+}
+
 export function generalTerm(name: string, brand?: string): string {
   const brandWords = new Set(brandCore(brand).split(' ').filter(Boolean));
   const all = name.split(/[\s,/()+&-]+/).map((w) => w.replace(/[^a-zA-ZäöüÄÖÜß]/g, '')).filter((w) => w.length >= 3 && !FILLER.has(normalize(w)));
   const notBrand = all.filter((w) => !brandWords.has(normalize(w)));
   // Bindestrich-Wörter auch im Ganzen prüfen ("H-Milch" -> "Milch" steckt drin)
-  const known = notBrand.filter((w) => isItemWord(w));
+  let known = notBrand.filter((w) => isItemWord(w));
+  // „Cappuccino Schoko“ ist Cappuccino: Geschmacksrichtungen zählen nur, wenn sonst nichts passt
+  if (known.length > 1) { const k = known.filter((w) => !FLAVOR.test(normalize(w))); if (k.length) known = k; }
   const knownBrand = all.filter((w) => isItemWord(w)); // z. B. "Cola" steckt in der Marke Coca-Cola
   const pick = known[known.length - 1] ?? knownBrand[knownBrand.length - 1] ?? notBrand[notBrand.length - 1] ?? all[all.length - 1] ?? '';
   return pick ? pick.charAt(0).toLocaleUpperCase('de-DE') + pick.slice(1).toLowerCase() : name;
@@ -110,9 +119,28 @@ export function offersForFavorite(f: Pick<FavoriteDoc, 'name' | 'brand' | 'onlyB
   const out: FavoriteOffer[] = [];
   for (const o of offers) {
     if (!offerMatchesItem(o, term)) continue;
-    const exact = !!brand && normalize(`${o.brand ?? ''} ${o.title}`).includes(brand);
+    const exact = hasBrand(`${o.brand ?? ''} ${o.title}`, brand);
     if (f.onlyBrand && !exact) continue;
     out.push({ offer: o, exact });
   }
   return out.sort((a, b) => Number(b.exact) - Number(a.exact) || a.offer.price - b.offer.price);
+}
+
+export interface FavoriteStatus { found: FavoriteOffer[]; soon: FavoriteOffer[]; best: FavoriteOffer | null; /** gegenüber dem auf dem Bon bezahlten Preis */ belowPaid: number | null; stockUp: boolean }
+
+/** Haltbares lohnt sich auf Vorrat: Kaffee, Nudeln, Konserven, Getränke, Drogerie … */
+const LONG_LIFE = new Set(['kaffee', 'vorrat', 'gewuerz', 'getraenke', 'haushalt', 'drogerie', 'suess']);
+
+/** Alles, was die App zu einem Favoriten gerade weiß: jetzt im Angebot, bald im Angebot, günstiger als sonst? */
+export function favoriteStatus(f: FavoriteDoc, offers: StoreOffer[], upcoming: StoreOffer[], preferStores: string[] = []): FavoriteStatus {
+  const pref = (x: FavoriteOffer) => (preferStores.includes(x.offer.store) ? 0 : 1);
+  const found = offersForFavorite(f, offers).sort((a, b) => Number(b.exact) - Number(a.exact) || a.offer.price - b.offer.price || pref(a) - pref(b));
+  const best = found[0] ?? null;
+  const now = best?.offer.price;
+  // „Bald“ nur, wenn es wirklich günstiger wird als jetzt
+  const soon = offersForFavorite(f, upcoming).filter((x) => now == null || (x.offer.price <= now - 0.1 && (!best?.exact || x.exact)));
+  const belowPaid = best && f.paid && best.offer.price < f.paid.price - 0.05 ? Math.round((1 - best.offer.price / f.paid.price) * 100) : null;
+  const cat = categorize(generalTerm(f.name, f.brand)).id;
+  const stockUp = !!belowPaid && belowPaid >= 25 && LONG_LIFE.has(cat);
+  return { found, soon, best, belowPaid, stockUp };
 }

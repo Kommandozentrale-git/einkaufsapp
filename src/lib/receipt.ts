@@ -61,10 +61,13 @@ export function prettyName(s: string): string {
   return s.toLowerCase().replace(/(^|[\s-])([a-zäöü])/g, (_, a, b) => a + b.toUpperCase()).replace(/(\d)L\b/g, '$1l');
 }
 
-let worker: Promise<{ recognize: (img: Blob | HTMLCanvasElement) => Promise<{ data: { text: string } }> }> | null = null;
+type OcrWord = { text: string; confidence: number; bbox: { x0: number; y0: number; x1: number; y1: number } };
+type OcrData = { text: string; blocks?: { paragraphs: { lines: { words: OcrWord[] }[] }[] }[] | null };
+let worker: Promise<{ recognize: (img: Blob | HTMLCanvasElement, o?: object, out?: object) => Promise<{ data: OcrData }> }> | null = null;
+let progress: ((p: number) => void) | undefined;
 
 /** Texterkennung auf dem Handy. Lädt beim ersten Mal ca. 11 MB, danach aus dem Speicher. */
-export async function readReceiptText(file: Blob, root: string, onProgress?: (p: number) => void): Promise<string> {
+function getWorker(root: string) {
   worker ??= (async () => {
     const { createWorker } = await import('tesseract.js');
     const w = await createWorker('deu', 1, {
@@ -72,11 +75,16 @@ export async function readReceiptText(file: Blob, root: string, onProgress?: (p:
       corePath: `${root}ocr/`,
       langPath: `${root}ocr/`,
       gzip: true,
-      logger: (m: { status: string; progress: number }) => { if (m.status === 'recognizing text') onProgress?.(m.progress); },
+      logger: (m: { status: string; progress: number }) => { if (m.status === 'recognizing text') progress?.(m.progress); },
     });
     return w as never;
   })();
-  const w = await worker;
+  return worker;
+}
+
+export async function readReceiptText(file: Blob, root: string, onProgress?: (p: number) => void): Promise<string> {
+  progress = onProgress;
+  const w = await getWorker(root);
   // Graustufen und größer: hilft bei blassen Thermobons
   const bmp = await createImageBitmap(file);
   const scale = Math.min(2, 2200 / Math.max(bmp.width, bmp.height));
@@ -88,4 +96,30 @@ export async function readReceiptText(file: Blob, root: string, onProgress?: (p:
   ctx.drawImage(bmp, 0, 0, c.width, c.height);
   const { data } = await w.recognize(c);
   return data.text;
+}
+
+/** Foto einer Packung ohne Strichcode: gut lesbare Wörter, die größten zuerst (Marke und Produktname stehen meist groß drauf). */
+export async function readPackageWords(file: Blob, root: string): Promise<string[]> {
+  progress = undefined;
+  const w = await getWorker(root);
+  const bmp = await createImageBitmap(file);
+  const scale = Math.min(2, 1800 / Math.max(bmp.width, bmp.height));
+  const c = document.createElement('canvas');
+  c.width = Math.round(bmp.width * scale);
+  c.height = Math.round(bmp.height * scale);
+  const ctx = c.getContext('2d')!;
+  ctx.filter = 'grayscale(1) contrast(1.3)';
+  ctx.drawImage(bmp, 0, 0, c.width, c.height);
+  const { data } = await w.recognize(c, {}, { blocks: true, text: true });
+  const words: OcrWord[] = [];
+  for (const b of data.blocks ?? []) for (const p of b.paragraphs) for (const l of p.lines) words.push(...l.words);
+  const seen = new Set<string>();
+  return words
+    .map((x) => ({ t: x.text.replace(/^[^\p{L}\d&]+|[^\p{L}\d&!]+$/gu, ''), h: x.bbox.y1 - x.bbox.y0, c: x.confidence }))
+    // Nur sicher erkannte, echte Wörter (keine Zahlenreste, keine Einzelbuchstaben)
+    .filter((x) => x.c >= 65 && x.t.length >= 2 && /\p{L}/u.test(x.t) && !/^\d/.test(x.t) && (x.t.match(/\p{L}/gu)?.length ?? 0) >= x.t.length * 0.6)
+    .sort((a, b) => b.h - a.h)
+    .filter((x) => { const k = x.t.toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; })
+    .slice(0, 6)
+    .map((x) => (x.t === x.t.toUpperCase() && x.t.length > 3 ? prettyName(x.t) : x.t));
 }

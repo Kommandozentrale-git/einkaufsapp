@@ -35,7 +35,8 @@ interface Props {
 
 export function ListTab({ backend, user, household, items, savings, toast, offers, upcoming = [] }: Props) {
   const featShop = useFeature('einkaufsmodus');
-  const featFavDeals = useFeature('favhinweis') && useFeature('favoriten');
+  const featFav = useFeature('favoriten');
+  const featFavDeals = useFeature('favhinweis') && featFav;
   const featSoon = useFeature('warten');
   const [shopping, setShopping] = useState(false);
   const showWho = useMulti(household);
@@ -203,7 +204,7 @@ export function ListTab({ backend, user, household, items, savings, toast, offer
       <InStoreBanner household={household} user={user} />
       {recipeHint && <RecipeHint hit={recipeHint.hit} onClose={() => setRecipeHint(null)} onOpen={() => { setRecipe({ hit: recipeHint.hit, replace: recipeHint.name }); setRecipeHint(null); }} />}
       {recipe && <RecipeSheet hit={recipe.hit} onClose={() => setRecipe(null)} onAdd={addRecipe} />}
-      {featFavDeals && <FavDeals backend={backend} user={user} household={household} items={items} offers={offers} toast={toast} />}
+      {featFavDeals && <FavDeals backend={backend} user={user} household={household} items={items} offers={offers} upcoming={upcoming} preferStores={household.selectedStores.length ? household.selectedStores : (savings?.plans[0]?.stores ?? [])} toast={toast} />}
 
       <DueCard household={household} items={items} onAdd={(name, qty, unit) => { backend.addItems(household.id, user.uid, [{ name, qty, unit }]); toast(`${name} hinzugefügt`); }} />
 
@@ -223,7 +224,7 @@ export function ListTab({ backend, user, household, items, savings, toast, offer
         </section>
       )}
 
-      {items.length > 1 && <button class="link danger-link clear-all" onClick={clearAll}>Ganze Liste leeren</button>}
+      {items.length > 1 && <button class="link danger-link clear-all" onClick={clearAll}><IconTrash size={16} /> Zettel leeren</button>}
 
       {listening && (
         <div class="listening" role="status" aria-live="polite">

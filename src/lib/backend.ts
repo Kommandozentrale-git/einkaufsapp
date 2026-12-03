@@ -65,6 +65,12 @@ export interface FavoriteDoc {
   stores?: string[];
   /** true: nur genau diese Marke; false: auch ähnliche anderer Marken; fehlt: noch nicht gefragt */
   onlyBrand?: boolean;
+  /** zuletzt bezahlt laut Kassenbon */
+  paid?: { price: number; store?: string; at: number };
+  /** so oft auf Kassenbons gesehen */
+  bought?: number;
+  /** 'bon': vom Kassenbon übernommen */
+  source?: 'bon';
   addedBy: string;
   createdAt: number;
 }

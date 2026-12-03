@@ -63,3 +63,23 @@ describe('Kundenkarte als Bild', () => {
     expect(out).toContain('width="100%"');
   });
 });
+
+import { parseShoppingText } from '../../src/lib/parser';
+describe('Gesprochen ohne Pausen', () => {
+  it('trennt bekannte Artikel, Beiwörter bleiben dran', () => {
+    expect(parseShoppingText('Semmelbrösel Pommes Gewürz Kartoffeln').map((i) => i.name)).toEqual(['Semmelbrösel', 'Pommes Gewürz', 'Kartoffeln']);
+    expect(parseShoppingText('Passierte Tomaten Milch Brot').map((i) => i.name)).toEqual(['Passierte Tomaten', 'Milch', 'Brot']);
+    expect(parseShoppingText('Weizen Toast').map((i) => i.name)).toEqual(['Weizen Toast']);
+    expect(parseShoppingText('Bio Eier').map((i) => i.name)).toEqual(['Bio Eier']);
+  });
+});
+
+import { generalTerm, hasBrand } from '../../src/lib/products';
+describe('Favoriten-Suchwort und Marke', () => {
+  it('Geschmack ist nicht das Produkt, Marke nur als ganzes Wort', () => {
+    expect(generalTerm('Cappuccino Schoko', 'CAFET')).toBe('Cappuccino');
+    expect(generalTerm('Milka Alpenmilch Schokolade')).toBe('Schokolade');
+    expect(hasBrand('Jacobs Weihnachtskaffee', 'ja')).toBe(false);
+    expect(hasBrand('ja! Erdnüsse', 'ja')).toBe(true);
+  });
+});

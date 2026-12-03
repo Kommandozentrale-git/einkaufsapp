@@ -1,16 +1,23 @@
 // Baustein „Kassenbon einlesen“ (Versuch): Bon fotografieren, erkannte Artikel prüfen, Preise als eure Normalpreise übernehmen.
 import { useRef, useState } from 'preact/hooks';
-import type { Backend, Household } from '../lib/backend';
+import type { Backend, FavoriteDoc, Household } from '../lib/backend';
+import { useEffect } from 'preact/hooks';
 import { APP_ROOT } from '../lib/offers';
 import { parseReceipt, prettyName, readReceiptText, type Receipt } from '../lib/receipt';
-import { euro, priceKey, round2 } from '../lib/savings';
+import { euro, normalize, priceKey, round2 } from '../lib/savings';
 import { IconCamera } from './icons';
 import { useFeature } from './bausteine';
 import { aiReadReceipt } from '../lib/ai';
 
 interface Row { on: boolean; name: string; price: number; qty: number }
 
-export function ReceiptCard({ backend, household, toast }: { backend: Backend; household: Household; toast: (m: string) => void }) {
+/** Keine Produkte: Pfand, Tüten, Rabatte, Zwischensummen */
+const NOT_PRODUCT = /pfand|leergut|tuete|tasche|rabatt|coupon|summe|zwischen|gutschein|bonus|payback|mwst|steuer|rueckgeld|bar\b|ec\b|karte/;
+
+export function ReceiptCard({ backend, household, toast, uid = '' }: { backend: Backend; household: Household; toast: (m: string) => void; uid?: string }) {
+  const featFavs = useFeature('bonfavoriten') && useFeature('favoriten');
+  const [favs, setFavs] = useState<FavoriteDoc[]>([]);
+  useEffect(() => (featFavs ? backend.watchFavorites(household.id, setFavs) : undefined), [backend, household.id, featFavs]);
   const [busy, setBusy] = useState('');
   const [rows, setRows] = useState<Row[] | null>(null);
   const [rec, setRec] = useState<Receipt | null>(null);
@@ -57,7 +64,20 @@ export function ReceiptCard({ backend, household, toast }: { backend: Backend; h
       const unitPrice = round2(r.price / Math.max(1, r.qty));
       await backend.setPrice(household.id, priceKey(r.name), { name: r.name.trim(), price: unitPrice, unit: 'Stk' });
     }
-    toast(`${chosen.length} ${chosen.length === 1 ? 'Preis' : 'Preise'}${chain ? ` von ${chain}` : ''} übernommen`);
+    // Was auf dem Bon steht, kauft ihr wirklich: als Favorit merken (mit bezahltem Preis), Bekanntes nur aktualisieren
+    let added = 0;
+    if (featFavs) {
+      const at = Date.now();
+      for (const r of chosen) {
+        const n = r.name.trim();
+        if (n.length < 3 || NOT_PRODUCT.test(normalize(n))) continue;
+        const paid = { price: round2(r.price / Math.max(1, r.qty)), store: chain.trim() || undefined, at };
+        const same = favs.find((f) => normalize(f.name) === normalize(n));
+        if (same) await backend.updateFavorite(household.id, same.id, { paid, bought: (same.bought ?? 1) + 1 });
+        else { await backend.addFavorite(household.id, { name: n, paid, bought: 1, source: 'bon', addedBy: uid, createdAt: at }); added++; }
+      }
+    }
+    toast(`${chosen.length} ${chosen.length === 1 ? 'Preis' : 'Preise'}${chain ? ` von ${chain}` : ''} übernommen${added ? `, ${added} neu bei den Favoriten` : ''}`);
     setRows(null);
     setRec(null);
   };
@@ -69,7 +89,7 @@ export function ReceiptCard({ backend, household, toast }: { backend: Backend; h
     <section class="card stack" aria-label="Kassenbon einlesen">
       <h2>Kassenbon einlesen <span class="tag try">Versuch</span></h2>
       {featAi && !backend.askGemini && <p class="small remembered">KI-Erkennung ist eingeschaltet, geht aber erst, wenn Firebase eingerichtet ist. Bis dahin liest das Handy selbst.</p>}
-      <p class="muted small">Fotografiert den Bon. Die Preise werden eure Normalpreise, damit die App genauer rechnet, wie viel ihr spart. Die Erkennung läuft auf dem Handy, nichts wird hochgeladen. Beim ersten Mal lädt sie ca. 11 MB.</p>
+      <p class="muted small">Fotografiert den Bon. Die Preise werden eure Normalpreise, damit die App genauer rechnet, wie viel ihr spart.{featFavs ? ' Die Produkte kommen in die Favoriten, so meldet die App, wenn genau die im Angebot sind.' : ''} Die Erkennung läuft auf dem Handy, nichts wird hochgeladen. Beim ersten Mal lädt sie ca. 11 MB.</p>
       {!rows && (
         <button class="btn primary big-btn" onClick={() => fileRef.current?.click()} disabled={!!busy}>
           <IconCamera /> {busy || 'Bon fotografieren'}
@@ -99,7 +119,7 @@ export function ReceiptCard({ backend, household, toast }: { backend: Backend; h
           {rawText && <details><summary class="small">Erkannter Text</summary><pre class="rawtext">{rawText}</pre></details>}
           <div class="row">
             <button class="btn" onClick={() => { setRows(null); setRec(null); }}>Verwerfen</button>
-            {rows.length > 0 && <button class="btn primary grow" onClick={save}>Preise übernehmen</button>}
+            {rows.length > 0 && <button class="btn primary grow" onClick={save}>{featFavs ? 'Übernehmen' : 'Preise übernehmen'}</button>}
           </div>
         </div>
       )}

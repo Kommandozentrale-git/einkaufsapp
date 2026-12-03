@@ -1,5 +1,6 @@
 // Zerlegt gesprochene oder getippte Sätze in einzelne Einkaufsartikel mit Menge und Einheit.
 import { isItemWord } from './categories';
+import { normalize } from './savings';
 
 export type Unit = 'Stk' | 'Pck' | 'kg' | 'g' | 'l' | 'ml' | 'Fl' | 'Dose' | 'Glas' | 'Becher' | 'Beutel' | 'Bund' | 'Kasten' | 'Rolle' | 'Tafel' | 'Netz';
 
@@ -158,8 +159,33 @@ export function parseShoppingText(text: string): ParsedItem[] {
  *  (so bleiben "Bio Eier" oder "Passierte Tomaten" zusammen). Die Menge gehört zum ersten Artikel. */
 function splitKnownWords(it: ParsedItem): ParsedItem[] {
   const words = it.name.split(' ');
-  if (words.length < 2 || !words.every(isItemWord)) return [it];
-  return words.map((w, i) => (i === 0 ? { ...it, name: w } : { name: w, qty: 1, unit: 'Stk' as Unit }));
+  if (words.length < 2) return [it];
+  if (words.every(isItemWord)) return joinSuffixes(words).map((w, i) => (i === 0 ? { ...it, name: w } : { name: w, qty: 1, unit: 'Stk' as Unit }));
+  // Gesprochen ohne Pause: „Semmelbrösel Pommes Gewürz Kartoffeln“. Ab drei Wörtern mit mind. zwei bekannten Artikeln
+  // endet ein Artikel bei jedem bekannten Wort; Beiwörter davor gehören dazu („Weizen Toast“, „Passierte Tomaten“).
+  const known = words.filter(isItemWord).length;
+  if (words.length < 3 || known < 2) return [it];
+  const segs: string[][] = [];
+  let cur: string[] = [];
+  for (const w of words) {
+    if (SUFFIX.test(normalize(w)) && !cur.length && segs.length) { segs[segs.length - 1].push(w); continue; }
+    cur.push(w);
+    if (isItemWord(w)) { segs.push(cur); cur = []; }
+  }
+  if (cur.length) { if (segs.length) segs[segs.length - 1].push(...cur); else segs.push(cur); }
+  if (segs.length < 2) return [it];
+  return segs.map((s, i) => (i === 0 ? { ...it, name: s.join(' ') } : { name: s.join(' '), qty: 1, unit: 'Stk' as Unit }));
+}
+
+/** „Pommes Gewürz“, „Nudel Soße“: diese Wörter gehören zum Wort davor */
+const SUFFIX = /^(gewuerz|gewuerze|sosse|sossen|sauce|pulver|mischung|salat)$/;
+function joinSuffixes(words: string[]): string[] {
+  const out: string[] = [];
+  for (const w of words) {
+    if (out.length && SUFFIX.test(normalize(w))) out[out.length - 1] += ' ' + w;
+    else out.push(w);
+  }
+  return out;
 }
 
 export function formatQty(qty: number, unit: Unit): string {
