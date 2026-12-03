@@ -153,6 +153,11 @@ await step('Lieber warten: Butter wird morgen günstiger, späteres Angebot zäh
   const t = await row(page, 'Butter').getByTestId('soon').getAttribute('title') ?? await row(page, 'Butter').getByTestId('soon').innerText();
   assert.match(t, VARIANT === 'v3' ? /morgen/ : /Netto .*1,29.*0,50/);
   assert.equal(await row(page, 'Milch').getByTestId('soon').count(), 0);
+  // Oben auf dem Zettel aufklappbar: was bald ins Angebot kommt
+  const sc = page.getByTestId('soon-card');
+  await sc.getByRole('button', { name: /Bald im Angebot/ }).click();
+  await sc.getByText(/Butter.*ab morgen/).waitFor();
+  await sc.getByRole('button', { name: /Bald im Angebot/ }).click();
   await page.waitForTimeout(200);
   await shot(page, '12-lieber-warten');
 });

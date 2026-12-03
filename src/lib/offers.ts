@@ -64,10 +64,18 @@ export async function loadOffers(places: Place[]): Promise<OffersState> {
     const f = files[i];
     if (!f) { missing.push(p); return; }
     if (!updatedAt || f.updatedAt < updatedAt) updatedAt = f.updatedAt;
-    offers.push(...placeOffers(f.offers.filter((o) => isOfferValid(o)).map(fixOffer), p, storeFiles[i], seen));
-    upcoming.push(...placeOffers(f.offers.filter((o) => isOfferUpcoming(o)).map(fixOffer), p, storeFiles[i], seenSoon));
+    // Ältere Dateien hatten den Beginn einen Tag zu früh (UTC statt deutscher Tag)
+    const list = (f as { dates?: string }).dates === 'berlin' ? f.offers : f.offers.map((o) => (o.from ? { ...o, from: nextDay(o.from) } : o));
+    offers.push(...placeOffers(list.filter((o) => isOfferValid(o)).map(fixOffer), p, storeFiles[i], seen));
+    upcoming.push(...placeOffers(list.filter((o) => isOfferUpcoming(o)).map(fixOffer), p, storeFiles[i], seenSoon));
   });
   return { offers, upcoming, missing, updatedAt };
+}
+
+export function nextDay(d: string): string {
+  const t = new Date(d.slice(0, 10) + 'T12:00:00Z');
+  t.setUTCDate(t.getUTCDate() + 1);
+  return t.toISOString().slice(0, 10);
 }
 
 export function clearOfferCache() { cache.clear(); storeCache.clear(); }

@@ -15,7 +15,8 @@ import { VarietyChips } from './varieties';
 import { defaultPack, varietiesFor } from '../lib/varieties';
 import { soonDeal, soonText } from '../lib/upcoming';
 import { ShopMode } from './shopMode';
-import { FavDeals } from './favDeals';
+import { FavDeals, SoonCard } from './favDeals';
+import { repairItem } from '../lib/products';
 import { DueCard, InStoreBanner, RecipeHint, RecipeSheet, WhoChip, recipeFor, useMulti } from './extras';
 import { setDone } from '../lib/bought';
 import type { RecipeHit } from '../lib/recipes';
@@ -45,6 +46,7 @@ export function ListTab({ backend, user, household, items, savings, toast, varia
   const featSoon = useFeature('warten');
   const featShop = useFeature('einkaufsmodus');
   const featFav = useFeature('favoriten');
+  const featBald = useFeature('baldliste');
   const featFavDeals = useFeature('favhinweis') && featFav;
   const [shopping, setShopping] = useState(false);
   const [text, setText] = useState('');
@@ -228,6 +230,17 @@ export function ListTab({ backend, user, household, items, savings, toast, varia
     return d ? soonText(d) : '';
   };
 
+  // Einträge mit früheren Erkennungsfehlern still berichtigen (einmal je Artikel)
+  const repaired = useRef(new Set<string>());
+  useEffect(() => {
+    for (const it of items) {
+      if (it.done || repaired.current.has(it.id)) continue;
+      repaired.current.add(it.id);
+      const fix = repairItem(it);
+      if (fix) backend.updateItem(household.id, it.id, fix);
+    }
+  }, [items]);
+
   const plan = savings && (household.selectedStores.length ? evaluatePlan(household.selectedStores, savings.analyses) : savings.plans[0]);
   const edit = items.find((i) => i.id === editId) ?? null;
   const picking = items.find((i) => i.id === pickId) ?? null;
@@ -280,6 +293,7 @@ export function ListTab({ backend, user, household, items, savings, toast, varia
 
       {recipeHint && <RecipeHint hit={recipeHint.hit} onClose={() => setRecipeHint(null)} onOpen={() => { setRecipe({ hit: recipeHint.hit, replace: recipeHint.name }); setRecipeHint(null); }} />}
       {recipe && <RecipeSheet hit={recipe.hit} onClose={() => setRecipe(null)} onAdd={addRecipe} />}
+      {featBald && <SoonCard backend={backend} household={household} items={items} offers={offers} upcoming={upcoming} />}
       {featFavDeals && <FavDeals backend={backend} user={user} household={household} items={items} offers={offers} upcoming={upcoming} preferStores={household.selectedStores.length ? household.selectedStores : (savings?.plans[0]?.stores ?? [])} toast={toast} />}
       <DueCard household={household} items={items} onAdd={(name, qty, unit) => add([{ name, qty, unit } as ParsedItem])} />
 

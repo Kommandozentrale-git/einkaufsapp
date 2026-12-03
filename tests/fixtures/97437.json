@@ -1,4 +1,4 @@
-{"plz":"97437","updatedAt":"2026-12-01T04:00:00.000Z","offers":[
+{"plz":"97437","dates":"berlin","updatedAt":"2026-12-01T04:00:00.000Z","offers":[
  {"id":"1","title":"Milbona H-Milch 3,5 %","price":0.89,"oldPrice":1.09,"packSize":"1 l","chain":"Lidl","to":"2099-12-31"},
  {"id":"2","title":"Jacobs Krönung Kaffee","price":4.99,"oldPrice":8.49,"chain":"Kaufland","to":"2099-12-31"},
  {"id":"3","title":"Kerrygold Süßrahmbutter","price":1.79,"oldPrice":2.79,"chain":"Lidl","coupon":true,"couponHint":"nur mit Lidl Plus","to":"2099-12-31"},

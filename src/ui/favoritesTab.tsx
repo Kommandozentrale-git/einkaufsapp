@@ -123,7 +123,7 @@ export function FavoritesTab({ backend, user, household, items, offers, upcoming
   const onListNames = new Set(items.filter((i) => !i.done).map((i) => normalize(i.name)));
   const stats = favs.map((f) => ({ f, st: favoriteStatus(f, offers, upcoming, preferStores) }));
   const nNow = stats.filter((x) => x.st.best).length;
-  const nSoon = stats.filter((x) => !x.st.best && x.st.soon[0]).length;
+  const nSoon = stats.filter((x) => !x.st.best && x.st.soonAll[0]).length;
 
   return (
     <div class="tab favs">
@@ -258,6 +258,9 @@ export function FavoritesTab({ backend, user, household, items, offers, upcoming
                 ) : !soon[0] ? (
                   <p class="small muted">Gerade in keinem Prospekt an euren Orten.</p>
                 ) : null}
+                {!soon[0] && st.soonAll[0] && (
+                  <p class="small muted" data-testid="fav-soon-same">⏳ Ab {dayLabel(st.soonAll[0].offer.from ?? '')} auch bei {st.soonAll[0].offer.store} im Angebot · {euro(st.soonAll[0].offer.price)}{best && st.soonAll[0].offer.price >= best.offer.price - 0.09 ? ' (nicht günstiger als jetzt)' : ''}</p>
+                )}
                 {soon[0] && (
                   <p class="soon-badge small" data-testid="fav-soon">⏳ Bald im Angebot: ab {dayLabel(soon[0].offer.from ?? '')} bei {soon[0].offer.store} · <strong>{euro(soon[0].offer.price)}</strong></p>
                 )}

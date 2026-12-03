@@ -124,7 +124,8 @@ const OTHER_THING = new Set(['butter', 'wachtel', 'lauch', 'kau', 'hunde', 'katz
 export const CHAIN_WORDS = new Set(['aldi', 'lidl', 'rewe', 'edeka', 'netto', 'penny', 'kaufland', 'norma', 'globus', 'rossmann', 'dm', 'mueller', 'marktkauf', 'tegut', 'ecenter']);
 
 export function offerMatchesItem(offer: Offer, itemName: string): boolean {
-  const words = normalize(itemName).split(' ').filter((w) => w.length >= 2 && !FILLER_WORDS.has(w));
+  // „Schoko“ allein meint Schokolade, nicht Schoko-Pudding oder Schoko-Croissant
+  const words = normalize(itemName).split(' ').filter((w) => w.length >= 2 && !FILLER_WORDS.has(w)).map((w) => (w === 'schoko' ? 'schokolade' : w));
   if (!words.length) return false;
   const last = words[words.length - 1];
   const heads = [...new Set([last, stem(last), ...(SYNONYMS[last] ?? [])])].filter((h) => h.length >= 3);
