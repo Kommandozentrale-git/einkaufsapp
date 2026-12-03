@@ -407,6 +407,8 @@ await step('Kassenbon (Versuch): Artikel und Preise erkannt, prüfen, übernehme
   assert.equal(await box.getByLabel('Geschäft').inputValue(), 'Lidl');
   assert.ok(names.length >= 4, `nur ${names.length} Artikel erkannt`);
   assert.ok(names.some((n) => /butter/i.test(n)), 'Butter fehlt');
+  // Warengruppe je Zeile, berichtigbar
+  assert.equal(await box.getByLabel(/^Warengruppe .*Butter/i).first().inputValue(), 'milch');
   await shot(page, '11-kassenbon');
   await box.getByRole('button', { name: /übernehmen/i }).click();
   await page.getByText(/Preise von Lidl übernommen, \d+ neu bei den Favoriten/).waitFor();
@@ -414,6 +416,24 @@ await step('Kassenbon (Versuch): Artikel und Preise erkannt, prüfen, übernehme
   // Bon-Artikel landen mit bezahltem Preis in den Favoriten
   await page.getByRole('button', { name: /^Favoriten/ }).click();
   await page.getByTestId('favorite').filter({ hasText: 'Kerrygold Butter' }).getByTestId('fav-paid').getByText(/Zuletzt bezahlt: .* bei Lidl/).waitFor();
+  // Monatsübersicht aus dem Bon: gesamt und je Warengruppe, Zuordnung berichtigen
+  await page.getByRole('button', { name: /^Sparen/ }).click();
+  const month = page.getByTestId('bon-month');
+  await month.getByText(/1 Bon/).first().waitFor();
+  const cats = await month.getByTestId('bon-cat').allInnerTexts();
+  console.log('BON Warengruppen:', JSON.stringify(cats));
+  assert.ok(cats.some((c) => /Milch & Käse/.test(c)), 'Milch & Käse fehlt');
+  await month.getByTestId('bon-cat').filter({ hasText: 'Milch & Käse' }).click();
+  await month.getByLabel(/Warengruppe von .*Butter ändern/i).selectOption('kuehl');
+  await month.getByTestId('bon-cat').filter({ hasText: 'Kühlregal' }).waitFor();
+  await shot(page, '11-bon-monat');
+  // Einzelnen Bon ansehen: Zeilen, Preise, Foto (nur auf diesem Handy)
+  await month.getByTestId('bon-open').first().click();
+  const bonSheet = page.getByRole('dialog', { name: 'Bon von Lidl' });
+  await bonSheet.getByRole('img', { name: 'Foto vom Kassenbon' }).waitFor();
+  await bonSheet.getByText(/Kerrygold Butter/).waitFor();
+  await shot(page, '11-bon-einzeln');
+  await bonSheet.getByRole('button', { name: 'Schließen' }).click();
 });
 
 await step('KI-Baustein (Gemini): Bon und Produkt ohne Strichcode erkannt', async () => {
@@ -521,21 +541,34 @@ await step('Einkaufsmodus: groß abhaken, Wagen zählt mit, Reihenfolge des Lade
   const shop = page.getByRole('dialog', { name: 'Einkaufen' });
   const names = await shop.getByTestId('shop-item').locator('strong').allInnerTexts();
   assert.ok(names.length >= 3, 'zu wenige Artikel: ' + names.join(','));
-  const a = names[names.length - 1], b = names[0];
-  await shop.getByRole('button', { name: `${a} in den Wagen` }).click();
+  console.log('EINKAUFEN Stopps:', JSON.stringify(await shop.locator('.shop-stop-head h3').allInnerTexts()));
+  // Nach Geschäften aufgeteilt: Reihenfolge wird je Geschäft gelernt, also in einem Abschnitt mit mehreren Artikeln prüfen
+  const sections = shop.locator('.shop-stop');
+  let sec = null;
+  let a = '', b = '';
+  for (let i = 0; i < await sections.count() && !sec; i++) {
+    const its = sections.nth(i).getByTestId('shop-item');
+    const cats = await its.evaluateAll((els) => els.map((e) => e.dataset.cat));
+    const last = cats.findLastIndex((c) => c !== cats[0]);
+    if (last > 0) { sec = sections.nth(i); b = await its.nth(0).locator('strong').innerText(); a = await its.nth(last).locator('strong').innerText(); }
+  }
+  assert.ok(sec, 'kein Geschäft mit Artikeln aus verschiedenen Warengruppen');
+  const head = await sec.locator('.shop-stop-head h3').innerText();
+  assert.ok(await shop.locator('.shop-stop-head a').count() >= 1, 'Weg-Knopf fehlt');
+  await sec.getByRole('button', { name: `${a} in den Wagen` }).click();
   await shop.getByText(`1 von ${names.length} im Wagen`).waitFor();
-  await shop.getByRole('button', { name: `${b} in den Wagen` }).click();
+  await sec.getByRole('button', { name: `${b} in den Wagen` }).click();
   await shop.getByText(`2 von ${names.length} im Wagen`).waitFor();
   await page.waitForTimeout(200);
   await shot(page, '13-einkaufsmodus');
-  await shop.getByRole('button', { name: `${a} zurück auf die Liste` }).click();
-  await shop.getByRole('button', { name: `${b} zurück auf die Liste` }).click();
+  await shop.getByRole('button', { name: `${a} zurück auf die Liste` }).first().click();
+  await shop.getByRole('button', { name: `${b} zurück auf die Liste` }).first().click();
   await shop.getByText(`0 von ${names.length} im Wagen`).waitFor();
   await shop.getByRole('button', { name: 'Einkauf beenden' }).click();
   await shop.waitFor({ state: 'detached' });
   await page.waitForTimeout(500);
   await page.getByTestId('shop-start').click();
-  const first = await shop.getByTestId('shop-item').first().locator('strong').innerText();
+  const first = await shop.locator('.shop-stop').filter({ has: page.locator('h3', { hasText: head }) }).getByTestId('shop-item').first().locator('strong').innerText();
   assert.equal(first, a, 'gelernte Reihenfolge: zuerst ' + a + ', war ' + first);
   await shop.getByRole('button', { name: 'Einkauf beenden' }).click();
 });

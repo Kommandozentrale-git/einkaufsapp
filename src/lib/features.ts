@@ -9,6 +9,7 @@ export const FEATURES: Feature[] = [
   { id: 'sorten', name: 'Sorten- und Markenvorschläge', desc: 'Nach dem Hinzufügen z. B. bei Toast, Wasser oder Käse gängige Sorten und Marken zum Antippen; Eier gleich als ganze Packung', status: 'stabil', default: true },
   { id: 'warten', name: 'Lieber warten?', desc: 'Hinweis am Artikel, wenn er in den nächsten Tagen in euren Läden günstiger wird (laut Prospekt)', status: 'stabil', default: true },
   { id: 'einkaufsmodus', name: 'Einkaufsmodus', desc: 'Großer Knopf „Einkaufen“: Liste zum Abhaken im Laden, Erledigtes rutscht in den Wagen, Bildschirm bleibt an', status: 'stabil', default: true },
+  { id: 'wohin', name: 'Wo gibt es was?', desc: 'Beim Einkaufen nach Geschäften aufgeteilt, mit Weg dorthin. Bei jedem Artikel steht, woher die App das weiß: Prospekt, euer Kassenbon, eure Auswahl oder die Produktdatenbank', status: 'stabil', default: true },
   { id: 'ladenreihenfolge', name: 'Liste sortiert sich nach dem Laden', desc: 'Merkt sich im Einkaufsmodus, in welcher Reihenfolge ihr im Geschäft die Warengruppen abhakt, und sortiert beim nächsten Mal so', status: 'Versuch', default: true },
   { id: 'favhinweis', name: 'Favoriten im Angebot vorschlagen', desc: 'Oben in der Liste: „Eure Coca-Cola ist bei Aldi im Angebot – auf die Liste?“, nur passende Angebote in euren Geschäften', status: 'stabil', default: true },
   { id: 'schnell', name: 'Oft gekauft / Schnell hinzufügen', desc: 'Leiste mit euren häufigsten Artikeln über der Liste (Version 2 und 3)', status: 'stabil', default: true },
@@ -20,6 +21,7 @@ export const FEATURES: Feature[] = [
   { id: 'umweg', name: 'Lohnt sich der Umweg?', desc: 'In der Tour: Fahrt in den zweiten Ort (ca. 0,30 € je km) gegen das, was ihr dort günstiger bekommt', status: 'Versuch', default: true },
   { id: 'karten', name: 'Kundenkarten', desc: 'Payback, DeutschlandCard & Co. als Strichcode in der App, zum Vorzeigen an der Kasse; bleiben nur auf diesem Handy', status: 'stabil', default: true },
   { id: 'gemini', name: 'KI-Erkennung mit Gemini', desc: 'Liest Kassenbons genauer und erkennt Produkte auch ohne Strichcode. Braucht Firebase mit eingeschaltetem „AI Logic“ (kostenlos, mit Tageslimit).', status: 'Versuch', default: false },
+  { id: 'bonmonat', name: 'Ausgaben je Warengruppe', desc: 'Aus euren Kassenbons: wie viel ihr im Monat insgesamt und z. B. für Fleisch oder Süßes ausgegeben habt. Falsch zugeordnete Artikel antippen und berichtigen. Bons merken sich außerdem, wo es was gibt', status: 'Versuch', default: true },
   { id: 'bon', name: 'Kassenbon einlesen', desc: 'Bon fotografieren, Preise werden als eure Normalpreise übernommen', status: 'Versuch', default: true },
 ];
 

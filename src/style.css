@@ -343,10 +343,12 @@ input.plz { width: 92px; flex: none; }
 .tag { font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); vertical-align: 1px; }
 .tag.try { background: var(--warn-soft); color: var(--warn-ink); }
 .receipt-rows { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
-.receipt-rows li { display: flex; align-items: center; gap: 8px; }
+.receipt-rows li { display: grid; grid-template-columns: 22px minmax(0, 1fr) 84px; align-items: center; gap: 6px 8px; }
 .receipt-rows li.off { opacity: .5; }
 .receipt-rows input[type=checkbox] { width: 22px; height: 22px; flex: none; accent-color: var(--accent); }
-.receipt-rows .rname { flex: 1; min-width: 0; padding: 8px 10px; font-size: 15px; }
+.receipt-rows .rname { width: 100%; min-width: 0; padding: 8px 10px; font-size: 15px; }
+.receipt-rows input.rprice { width: 100%; min-width: 0; padding: 8px; text-align: right; font-size: 15px; }
+.receipt-rows .rcat { grid-column: 2 / -1; width: 100%; min-width: 0; padding: 6px 8px; font-size: 14px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface-2); color: inherit; }
 .rprice { font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .rawtext { white-space: pre-wrap; font-size: 12px; max-height: 200px; overflow: auto; background: var(--surface-2); padding: 8px; border-radius: 10px; }
 .dictate { margin: 10px 0 4px; padding: 12px 14px; border-radius: 16px; background: var(--accent-soft); display: grid; gap: 6px; }
@@ -460,3 +462,31 @@ label.check input { width: 22px; height: 22px; flex: none; margin-top: 1px; }
 .card-show svg { width: 100%; max-height: 42vh; height: auto; }
 .card-show .code-num { font: 600 18px/1.2 ui-monospace, Menlo, monospace; letter-spacing: 1px; word-break: break-all; text-align: center; }
 .detour { border-top: 1px solid var(--line); padding-top: 8px; font-size: 14px; }
+
+.shop-note { margin: 0; }
+.shop-route { justify-self: start; display: inline-flex; align-items: center; gap: 6px; }
+.shop-stop { display: grid; gap: 8px; }
+.shop-stop + .shop-stop { margin-top: 10px; }
+.shop-stop-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.shop-stop-head h3 { margin: 0; font-size: 18px; display: flex; align-items: center; gap: 8px; min-width: 0; }
+.shop-stop-head .btn { display: inline-flex; align-items: center; gap: 6px; flex: none; }
+.stop-no { width: 26px; height: 26px; flex: none; border-radius: 50%; background: var(--accent); color: #fff; display: grid; place-items: center; font-size: 14px; }
+.shop-why { color: var(--muted); overflow-wrap: anywhere; }
+.bon-total { margin: 4px 0; font-size: 26px; }
+.bon-cats, .bon-lines, .bon-list ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.bon-cat { width: 100%; display: grid; grid-template-columns: minmax(0, 1.3fr) 1fr auto; align-items: center; gap: 10px; padding: 8px 4px; background: none; border: 0; color: inherit; text-align: left; font-size: 15px; }
+.bon-cat-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bon-bar { height: 8px; border-radius: 99px; background: var(--line); overflow: hidden; }
+.bon-bar span { display: block; height: 100%; background: var(--accent); border-radius: 99px; }
+.bon-sum { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.bon-lines { padding: 4px 0 10px 8px; }
+.bon-lines li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 14px; border-bottom: 1px solid var(--line); padding-bottom: 6px; }
+.bon-lines .grow { flex: 1; min-width: 0; }
+.bon-lines select { width: 100%; padding: 6px 8px; font-size: 14px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface-2); color: inherit; }
+.bon-list li { font-size: 14px; gap: 8px; }
+.extra-card > .btn.soft { justify-self: start; display: inline-flex; align-items: center; gap: 6px; margin-top: 8px; }
+.bon-open { width: 100%; display: flex; justify-content: space-between; gap: 8px; padding: 10px 4px; background: none; border: 0; border-bottom: 1px solid var(--line); color: inherit; font-size: 15px; text-align: left; }
+.sheet[aria-label^="Bon von"] { max-height: 88vh; overflow-y: auto; }
+.bon-photo { padding: 0; border: 0; background: none; border-radius: 12px; overflow: hidden; max-height: 180px; }
+.bon-photo img { width: 100%; display: block; object-fit: cover; object-position: top; max-height: 180px; }
+.bon-photo.big, .bon-photo.big img { max-height: none; }
