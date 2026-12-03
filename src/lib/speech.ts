@@ -22,11 +22,25 @@ const standalone = () => (navigator as unknown as { standalone?: boolean }).stan
  *  Dort (und nachdem sie einmal stumm geblieben ist) nutzen wir das Diktieren der Tastatur. */
 export function preferKeyboard(): boolean {
   if (!speechSupported()) return true;
-  try { if (localStorage.getItem(FAIL_KEY) === '1') return true; } catch { /* egal */ }
+  // Erst nach zwei stummen Versuchen hintereinander, und nur für drei Tage: ein einzelner Aussetzer sperrt das Mikrofon der App nicht mehr dauerhaft
+  const f = failures();
+  if (f.n >= 2 && Date.now() - f.t < 3 * 864e5) return true;
   return isIOS() && standalone();
 }
+function failures(): { n: number; t: number } {
+  try {
+    const v = localStorage.getItem(FAIL_KEY);
+    if (!v) return { n: 0, t: 0 };
+    if (v === '1') return { n: 1, t: Date.now() }; // alter Eintrag: zählt nur noch als ein Versuch
+    const o = JSON.parse(v) as { n?: number; t?: number };
+    return { n: o.n ?? 0, t: o.t ?? 0 };
+  } catch { return { n: 0, t: 0 }; }
+}
 export function rememberSpeechFailed() {
-  try { localStorage.setItem(FAIL_KEY, '1'); } catch { /* egal */ }
+  try { localStorage.setItem(FAIL_KEY, JSON.stringify({ n: failures().n + 1, t: Date.now() })); } catch { /* egal */ }
+}
+export function forgetSpeechFailed() {
+  try { localStorage.removeItem(FAIL_KEY); } catch { /* egal */ }
 }
 
 export function listen(handlers: {

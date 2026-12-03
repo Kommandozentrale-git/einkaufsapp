@@ -7,7 +7,7 @@ import { applyPrefs } from '../lib/prefs';
 import { ProductSheet } from './productPick';
 import { useFeature } from './bausteine';
 import { euro, isGenericItem, offerMatchesItem, round2 } from '../lib/savings';
-import { isIOS, listen, micDenied, preferKeyboard, rememberSpeechFailed, type Listening } from '../lib/speech';
+import { forgetSpeechFailed, isIOS, listen, micDenied, preferKeyboard, rememberSpeechFailed, type Listening } from '../lib/speech';
 import { DictateHint } from './dictate';
 import { VarietyChips } from './varieties';
 import { defaultPack, varietiesFor } from '../lib/varieties';
@@ -108,10 +108,10 @@ export function ListTab({ backend, user, household, items, savings, toast, offer
     await addText(t);
   };
 
-  const mic = () => {
+  const mic = (direct = false) => {
     if (listening) { recRef.current?.stop(); return; }
     // Diktieren über die Tastatur: sofort im selben Tipp, damit sich die Tastatur öffnet
-    if (preferKeyboard()) { setDictating('Jetzt sprechen'); inputRef.current?.focus(); return; }
+    if (!direct && preferKeyboard()) { setDictating('Jetzt sprechen'); inputRef.current?.focus(); return; }
     setLive('');
     let blocked = false;
     const fallback = () => { if (blocked) return; setDictating('Bitte über die Tastatur sprechen'); inputRef.current?.focus(); };
@@ -119,7 +119,7 @@ export function ListTab({ backend, user, household, items, savings, toast, offer
     micDenied().then((d) => { if (d) { blocked = true; setMicBlocked(true); setDictating('Mikrofon ist nicht freigegeben'); recRef.current?.stop(); } });
     const r = listen({
       onText: (t) => setLive(t),
-      onEnd: (t) => { setListening(false); setLive(''); recRef.current = null; if (t.trim()) addText(t); },
+      onEnd: (t) => { setListening(false); setLive(''); recRef.current = null; if (t.trim()) { forgetSpeechFailed(); addText(t); } },
       onNothing: () => { setListening(false); setLive(''); recRef.current = null; if (isIOS() && !blocked) rememberSpeechFailed(); fallback(); },
       onError: (m, code) => {
         setListening(false); setLive(''); recRef.current = null;
@@ -189,7 +189,7 @@ export function ListTab({ backend, user, household, items, savings, toast, offer
         />
         <button class="iconbtn accent" aria-label="Hinzufügen" disabled={!text.trim()}><IconSend /></button>
       </form>
-      {dictating && <DictateHint text={text} note={dictating} blocked={micBlocked} onClose={() => { setDictating(''); setMicBlocked(false); }} />}
+      {dictating && <DictateHint text={text} note={dictating} blocked={micBlocked} onClose={() => { setDictating(''); setMicBlocked(false); }} onTryMic={() => { setDictating(''); inputRef.current?.blur(); mic(true); }} />}
       {suggest && (() => {
         const it = open.find((i) => i.name.toLowerCase() === suggest.toLowerCase());
         const v = varietiesFor(suggest);
@@ -250,7 +250,7 @@ export function ListTab({ backend, user, household, items, savings, toast, offer
 
       {picking && <ProductSheet it={picking} offers={offers} backend={backend} hid={household.id} pref={household.history?.[historyKey(picking.name)]?.pref} onClose={() => setPickId(null)} />}
 
-      <button class={`mic-fab ${listening ? 'active' : ''}`} onClick={mic} aria-label={listening ? 'Aufnahme beenden' : 'Per Sprache hinzufügen'}>
+      <button class={`mic-fab ${listening ? 'active' : ''}`} onClick={() => mic()} aria-label={listening ? 'Aufnahme beenden' : 'Per Sprache hinzufügen'}>
         <IconMic size={30} />
       </button>
     </div>

@@ -228,9 +228,17 @@ await step('Sprache bleibt stumm: Ausweg über Tastatur-Diktat, wird gemerkt', a
   await page.locator('.dictate .chip').filter({ hasText: '10 Stk Eier' }).waitFor();
   await page.keyboard.press('Enter');
   await v1row('Eier').waitFor();
+  // ein Aussetzer sperrt das App-Mikrofon nicht, erst nach zwei stummen Versuchen gleich die Tastatur
+  await page.getByRole('button', { name: 'Per Sprache hinzufügen' }).click();
+  await page.getByText('🎤 Bitte über die Tastatur sprechen').waitFor();
+  await page.getByRole('button', { name: 'Hinweis schließen' }).click();
   await page.getByRole('button', { name: 'Per Sprache hinzufügen' }).click();
   await page.getByText('🎤 Jetzt sprechen').waitFor();
-  await page.getByRole('button', { name: 'Hinweis schließen' }).click();
+  await page.evaluate(() => { window.SpeechRecognition = window.webkitSpeechRecognition = class { start() { setTimeout(() => { this.onresult?.({ resultIndex: 0, results: [Object.assign([{ transcript: 'drei Zitronen' }], { isFinal: true })] }); setTimeout(() => this.onend?.(), 50); }, 200); } stop() { this.onend?.(); } abort() {} }; });
+  await page.getByTestId('try-mic').click();
+  await v1row('Zitronen').waitFor();
+  if (await page.evaluate(() => localStorage.getItem('einkaufsapp-sprache-tastatur')) !== null) throw new Error('Erfolg setzt das App-Mikrofon nicht frei');
+  await page.getByRole('button', { name: 'Zitronen löschen' }).click();
   await page.getByRole('button', { name: 'Eier löschen' }).click();
   await page.evaluate(() => localStorage.removeItem('einkaufsapp-sprache-tastatur'));
 });
