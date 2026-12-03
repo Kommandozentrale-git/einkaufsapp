@@ -9,9 +9,9 @@ export function dayLabel(from: string, today = new Date()): string {
   const d = new Date(from.slice(0, 10) + 'T12:00:00');
   const t = new Date(today.getFullYear(), today.getMonth(), today.getDate(), 12);
   const diff = Math.round((d.getTime() - t.getTime()) / 86400000);
-  if (diff === 1) return 'morgen';
-  if (diff === 2) return 'übermorgen';
-  return DAYS[d.getDay()] + ' ' + d.getDate() + '.' + (d.getMonth() + 1) + '.';
+  // Überall gleich: Wochentag und Datum, „morgen“ nur als Zusatz
+  const date = DAYS[d.getDay()] + ' ' + d.getDate() + '.' + (d.getMonth() + 1) + '.';
+  return diff === 1 ? `morgen, ${date}` : date;
 }
 
 /** Günstigstes kommendes Angebot, wenn es spürbar günstiger ist als heute (mind. 10 Cent und 5 %), oder es heute gar keins gibt. */

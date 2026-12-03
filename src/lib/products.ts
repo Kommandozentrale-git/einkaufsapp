@@ -3,7 +3,7 @@
 import type { FavoriteDoc } from './backend';
 import { categorize, isItemWord } from './categories';
 import type { StoreOffer } from './savings';
-import { FILLER_WORDS, normalize, offerMatchesItem } from './savings';
+import { FILLER_WORDS, matchesForItem, normalize } from './savings';
 
 /** Bild auf höchstens `max` Pixel verkleinern. */
 async function toCanvas(file: Blob, max: number): Promise<HTMLCanvasElement> {
@@ -117,8 +117,10 @@ export function offersForFavorite(f: Pick<FavoriteDoc, 'name' | 'brand' | 'onlyB
   const term = generalTerm(f.name, f.brand);
   const brand = brandCore(f.brand) || brandCore(f.name.split(' ')[0]);
   const out: FavoriteOffer[] = [];
-  for (const o of offers) {
-    if (!offerMatchesItem(o, term)) continue;
+  // Gleiche Suche wie auf der Liste: Suchwort plus Produktname als Sorte („löslich“ nur gegen löslich)
+  const brandWords = new Set(brandCore(f.brand).split(' '));
+  const sort = normalize(f.name).split(' ').filter((w) => !brandWords.has(w) && w !== brand).join(' ');
+  for (const o of matchesForItem({ name: term, note: sort }, offers)) {
     const exact = hasBrand(`${o.brand ?? ''} ${o.title}`, brand);
     if (f.onlyBrand && !exact) continue;
     out.push({ offer: o, exact });
@@ -138,7 +140,7 @@ export function favoriteStatus(f: FavoriteDoc, offers: StoreOffer[], upcoming: S
   const best = found[0] ?? null;
   const now = best?.offer.price;
   // „Bald“ nur, wenn es wirklich günstiger wird als jetzt
-  const soonAll = offersForFavorite(f, upcoming).filter((x) => !best?.exact || x.exact).sort((a, b) => (a.offer.from ?? '').localeCompare(b.offer.from ?? '') || a.offer.price - b.offer.price);
+  const soonAll = offersForFavorite(f, upcoming).filter((x) => !best?.exact || x.exact).sort((a, b) => a.offer.price - b.offer.price);
   const soon = soonAll.filter((x) => now == null || x.offer.price <= now - 0.1).sort((a, b) => a.offer.price - b.offer.price);
   const belowPaid = best && f.paid && best.offer.price < f.paid.price - 0.05 ? Math.round((1 - best.offer.price / f.paid.price) * 100) : null;
   const cat = categorize(generalTerm(f.name, f.brand)).id;
