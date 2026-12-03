@@ -170,7 +170,8 @@ async function main() {
     if (ONLY_NEW && existing) {
       const known = new Set(existing.terms ?? []);
       const missing = terms.filter((t) => !known.has(t));
-      if (!missing.length) continue;
+      // Dateien mit altem Datumsfehler (ohne dates: 'berlin') einmal komplett neu holen
+      if (!missing.length && existing.dates === 'berlin') continue;
     }
     const byId = new Map();
     let ok = 0;
@@ -196,7 +197,7 @@ async function main() {
     }
     const today = new Date().toISOString().slice(0, 10);
     const offers = [...byId.values()].filter((o) => !o.to || o.to >= today);
-    await fs.writeFile(path.join(OUT, `${zip}.json`), JSON.stringify({ plz: zip, updatedAt: new Date().toISOString(), terms, offers }));
+    await fs.writeFile(path.join(OUT, `${zip}.json`), JSON.stringify({ plz: zip, updatedAt: new Date().toISOString(), dates: 'berlin', terms, offers }));
     console.log(`${zip}: ${offers.length} Angebote aus ${ok} Suchen`);
   }
   if (failures === zips.length) process.exit(1);

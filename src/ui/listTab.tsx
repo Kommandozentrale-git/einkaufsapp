@@ -1,4 +1,4 @@
-import { useRef, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import type { Backend, Household, ItemDoc, User } from '../lib/backend';
 import { UNITS, parseShoppingText, qtyStep, type Unit } from '../lib/parser';
 import type { SavingsResult, StoreOffer } from '../lib/savings';
@@ -14,7 +14,8 @@ import { defaultPack, varietiesFor } from '../lib/varieties';
 import { IconCart, IconCheck, IconMic, IconMinus, IconPlus, IconSend, IconTag, IconTrash } from './icons';
 import { soonDeal, soonText } from '../lib/upcoming';
 import { ShopMode } from './shopMode';
-import { FavDeals } from './favDeals';
+import { FavDeals, SoonCard } from './favDeals';
+import { repairItem } from '../lib/products';
 import { DueCard, InStoreBanner, RecipeHint, RecipeSheet, WhoChip, recipeFor, useMulti } from './extras';
 import { setDone } from '../lib/bought';
 import type { RecipeHit } from '../lib/recipes';
@@ -36,6 +37,7 @@ interface Props {
 export function ListTab({ backend, user, household, items, savings, toast, offers, upcoming = [] }: Props) {
   const featShop = useFeature('einkaufsmodus');
   const featFav = useFeature('favoriten');
+  const featBald = useFeature('baldliste');
   const featFavDeals = useFeature('favhinweis') && featFav;
   const featSoon = useFeature('warten');
   const [shopping, setShopping] = useState(false);
@@ -150,6 +152,17 @@ export function ListTab({ backend, user, household, items, savings, toast, offer
     return d ? soonText(d) : '';
   };
 
+  // Einträge mit früheren Erkennungsfehlern still berichtigen (einmal je Artikel)
+  const repaired = useRef(new Set<string>());
+  useEffect(() => {
+    for (const it of items) {
+      if (it.done || repaired.current.has(it.id)) continue;
+      repaired.current.add(it.id);
+      const fix = repairItem(it);
+      if (fix) backend.updateItem(household.id, it.id, fix);
+    }
+  }, [items]);
+
   return (
     <div class="tab">
       <header class="topbar">
@@ -204,6 +217,7 @@ export function ListTab({ backend, user, household, items, savings, toast, offer
       <InStoreBanner household={household} user={user} />
       {recipeHint && <RecipeHint hit={recipeHint.hit} onClose={() => setRecipeHint(null)} onOpen={() => { setRecipe({ hit: recipeHint.hit, replace: recipeHint.name }); setRecipeHint(null); }} />}
       {recipe && <RecipeSheet hit={recipe.hit} onClose={() => setRecipe(null)} onAdd={addRecipe} />}
+      {featBald && <SoonCard backend={backend} household={household} items={items} offers={offers} upcoming={upcoming} />}
       {featFavDeals && <FavDeals backend={backend} user={user} household={household} items={items} offers={offers} upcoming={upcoming} preferStores={household.selectedStores.length ? household.selectedStores : (savings?.plans[0]?.stores ?? [])} toast={toast} />}
 
       <DueCard household={household} items={items} onAdd={(name, qty, unit) => { backend.addItems(household.id, user.uid, [{ name, qty, unit }]); toast(`${name} hinzugefügt`); }} />

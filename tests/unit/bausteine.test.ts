@@ -83,3 +83,13 @@ describe('Favoriten-Suchwort und Marke', () => {
     expect(hasBrand('ja! Erdnüsse', 'ja')).toBe(true);
   });
 });
+
+import { repairItem } from '../../src/lib/products';
+describe('Alte Einträge reparieren', () => {
+  it('Schoko → Cappuccino, falsches Jacobs-Angebot weg, Richtiges bleibt', () => {
+    expect(repairItem({ name: 'Schoko', note: 'CAFET · Cappuccino Schoko' })).toEqual({ name: 'Cappuccino' });
+    expect(repairItem({ name: 'Kaffee', note: 'ja! · Extra löslicher Kaffee', pick: { title: 'Jacobs Weihnachtskaffee' } })).toEqual({ pick: null });
+    expect(repairItem({ name: 'Kaffee', note: 'Jacobs · Krönung', pick: { title: 'Jacobs Krönung' } })).toBeNull();
+    expect(repairItem({ name: 'Toast', note: 'Vollkorn' })).toBeNull();
+  });
+});

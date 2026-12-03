@@ -113,7 +113,10 @@ label input { color: var(--text); }
 /* Eingabezeile */
 .addbar { display: flex; gap: 8px; position: sticky; top: env(safe-area-inset-top); z-index: 5; padding: 8px 0; background: var(--bg); box-shadow: 0 -16px 0 var(--bg); }
 /* iPhone: unter Uhr und Akku scrollt nichts durch, dort liegt eine feste Fläche in Hintergrundfarbe */
-body::before { content: ''; position: fixed; top: 0; left: 0; right: 0; height: env(safe-area-inset-top); background: var(--bg); z-index: 45; pointer-events: none; }
+body::before { content: ''; position: fixed; top: 0; left: 0; right: 0; height: env(safe-area-inset-top); background: var(--statusbar, var(--bg)); z-index: 45; pointer-events: none; }
+/* Uhr und Akku sind auf dem iPhone weiß (Homebildschirm-App): hell braucht dort eine grüne Fläche */
+:root { --statusbar: #0f9d58; }
+@media (prefers-color-scheme: dark) { :root { --statusbar: var(--bg); } }
 .fav-add .addbar { position: static; background: transparent; padding: 0; box-shadow: none; }
 .btn.wait { opacity: .75; }
 .addbar input { border-radius: 14px; padding: 13px 16px; box-shadow: var(--shadow); border-color: transparent; }
@@ -385,7 +388,7 @@ label.check input { width: 22px; height: 22px; flex: none; margin-top: 1px; }
 .shop-start { display: inline-flex; align-items: center; gap: 6px; }
 .head-actions { gap: 8px; align-items: center; }
 /* links statt mittig: in der Mitte liegt der Mikrofon-Knopf */
-.clear-all { display: flex; align-items: center; gap: 6px; margin: 18px 0 0; font-size: 14px; }
+.clear-all { display: flex; align-items: center; gap: 6px; margin: 18px 0 0; font-size: 14px; align-self: flex-start; }
 .danger-link { color: var(--danger, #c0392b); }
 .tour-done { margin-top: 12px; }
 .tour-done summary { cursor: pointer; padding: 8px 0; }
@@ -396,6 +399,10 @@ label.check input { width: 22px; height: 22px; flex: none; margin-top: 1px; }
 .fav-pick { width: 100%; display: flex; justify-content: space-between; gap: 10px; text-align: left; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); color: inherit; }
 .fav-pick:disabled { opacity: .55; }
 .dest { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.soon-card { border-radius: 14px; background: var(--warn-soft); color: var(--warn-ink); }
+.soon-head { width: 100%; display: flex; justify-content: space-between; gap: 8px; align-items: center; background: none; border: 0; color: inherit; padding: 10px 12px; text-align: left; font-size: 14px; }
+.soon-rows { list-style: none; margin: 0; padding: 0 12px 10px; display: grid; gap: 8px; font-size: 14px; line-height: 1.35; }
+.soon-rows .muted { color: inherit; opacity: .75; }
 .fav-overview { display: flex; gap: 6px; flex-wrap: wrap; margin: 0 0 12px; }
 .fav-overview .ov { font-size: 13px; padding: 6px 10px; border-radius: 999px; background: var(--surface-2); }
 .fav-overview .ov.now { background: var(--accent-soft); color: var(--save); }

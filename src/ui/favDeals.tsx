@@ -4,7 +4,7 @@ import type { Backend, FavoriteDoc, Household, ItemDoc, User } from '../lib/back
 import { favoriteStatus, generalTerm, type FavoriteOffer } from '../lib/products';
 import { dayLabel } from '../lib/upcoming';
 import type { StoreOffer } from '../lib/savings';
-import { euro, normalize } from '../lib/savings';
+import { euro, matchesForItem, normalize } from '../lib/savings';
 import { IconClose, IconPlus } from './icons';
 
 const KEY = 'einkaufsapp-fav-hinweis-weg';
@@ -63,6 +63,60 @@ export function FavDeals({ backend, user, household, items, offers, upcoming = [
         </div>
       ))}
       {deals.length > 3 && <button class="link small left" onClick={() => setAll(!all)}>{all ? 'Weniger zeigen' : `${deals.length - 3} weitere Favoriten mit Angebot`}</button>}
+    </section>
+  );
+}
+
+/** Aufklappbar oben auf dem Zettel: was von der Liste und den Favoriten in den nächsten Tagen ins Angebot kommt. */
+export function SoonCard({ backend, household, items, offers, upcoming, favs: favsIn }: {
+  backend: Backend; household: Household; items: ItemDoc[]; offers: StoreOffer[]; upcoming: StoreOffer[]; favs?: FavoriteDoc[];
+}) {
+  const [favs, setFavs] = useState<FavoriteDoc[]>(favsIn ?? []);
+  const [open, setOpen] = useState(false);
+  useEffect(() => (favsIn ? undefined : backend.watchFavorites(household.id, setFavs)), [backend, household.id, favsIn]);
+  if (!upcoming.length) return null;
+  const stores = household.selectedStores;
+  const ok = (o: StoreOffer) => !stores.length || stores.includes(o.store);
+  type Row = { key: string; name: string; o: StoreOffer; now: number | null; fav: boolean };
+  const rows: Row[] = [];
+  const seen = new Set<string>();
+  for (const it of items.filter((i) => !i.done)) {
+    const soon = matchesForItem(it, upcoming).filter(ok).sort((a, b) => a.price - b.price)[0];
+    if (!soon) continue;
+    const now = matchesForItem(it, offers).filter(ok).sort((a, b) => a.price - b.price)[0];
+    seen.add(normalize(it.name));
+    rows.push({ key: 'i' + it.id, name: it.name, o: soon, now: now?.price ?? null, fav: false });
+  }
+  for (const f of favs) {
+    const term = generalTerm(f.name, f.brand);
+    if (seen.has(normalize(term))) continue;
+    const st = favoriteStatus(f, offers, upcoming);
+    const soon = st.soonAll.find((x) => ok(x.offer) && (x.exact || f.onlyBrand === false || !f.brand));
+    if (!soon) continue;
+    rows.push({ key: 'f' + f.id, name: f.name, o: soon.offer, now: st.best?.offer.price ?? null, fav: true });
+  }
+  if (!rows.length) return null;
+  rows.sort((a, b) => (a.o.from ?? '').localeCompare(b.o.from ?? ''));
+  return (
+    <section class="soon-card" data-testid="soon-card">
+      <button class="soon-head" onClick={() => setOpen(!open)} aria-expanded={open}>
+        <span>⏳ <strong>Bald im Angebot:</strong> {rows.length} {rows.length === 1 ? 'Artikel' : 'Artikel'} von euch</span>
+        <span aria-hidden="true">{open ? '▴' : '▾'}</span>
+      </button>
+      {open && (
+        <ul class="soon-rows">
+          {rows.map((r) => {
+            const cheaper = r.now == null ? null : Math.round((r.now - r.o.price) * 100) / 100;
+            return (
+              <li key={r.key}>
+                <span>{r.fav ? '⭐ ' : ''}<strong>{r.name}</strong>: ab {dayLabel(r.o.from ?? '')} bei {r.o.store} · {euro(r.o.price)}
+                  <span class="small muted"> · {r.o.title}</span></span>
+                {cheaper != null && (cheaper >= 0.1 ? <span class="small save"> · {euro(cheaper)} günstiger als jetzt</span> : <span class="small muted"> · nicht günstiger als jetzt</span>)}
+              </li>
+            );
+          })}
+        </ul>
+      )}
     </section>
   );
 }

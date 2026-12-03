@@ -126,7 +126,7 @@ export function offersForFavorite(f: Pick<FavoriteDoc, 'name' | 'brand' | 'onlyB
   return out.sort((a, b) => Number(b.exact) - Number(a.exact) || a.offer.price - b.offer.price);
 }
 
-export interface FavoriteStatus { found: FavoriteOffer[]; soon: FavoriteOffer[]; best: FavoriteOffer | null; /** gegenüber dem auf dem Bon bezahlten Preis */ belowPaid: number | null; stockUp: boolean }
+export interface FavoriteStatus { found: FavoriteOffer[]; soon: FavoriteOffer[]; /** alle kommenden passenden Angebote, auch ohne Preisvorteil */ soonAll: FavoriteOffer[]; best: FavoriteOffer | null; /** gegenüber dem auf dem Bon bezahlten Preis */ belowPaid: number | null; stockUp: boolean }
 
 /** Haltbares lohnt sich auf Vorrat: Kaffee, Nudeln, Konserven, Getränke, Drogerie … */
 const LONG_LIFE = new Set(['kaffee', 'vorrat', 'gewuerz', 'getraenke', 'haushalt', 'drogerie', 'suess']);
@@ -138,9 +138,26 @@ export function favoriteStatus(f: FavoriteDoc, offers: StoreOffer[], upcoming: S
   const best = found[0] ?? null;
   const now = best?.offer.price;
   // „Bald“ nur, wenn es wirklich günstiger wird als jetzt
-  const soon = offersForFavorite(f, upcoming).filter((x) => now == null || (x.offer.price <= now - 0.1 && (!best?.exact || x.exact)));
+  const soonAll = offersForFavorite(f, upcoming).filter((x) => !best?.exact || x.exact).sort((a, b) => (a.offer.from ?? '').localeCompare(b.offer.from ?? '') || a.offer.price - b.offer.price);
+  const soon = soonAll.filter((x) => now == null || x.offer.price <= now - 0.1).sort((a, b) => a.offer.price - b.offer.price);
   const belowPaid = best && f.paid && best.offer.price < f.paid.price - 0.05 ? Math.round((1 - best.offer.price / f.paid.price) * 100) : null;
   const cat = categorize(generalTerm(f.name, f.brand)).id;
   const stockUp = !!belowPaid && belowPaid >= 25 && LONG_LIFE.has(cat);
-  return { found, soon, best, belowPaid, stockUp };
+  return { found, soon, soonAll, best, belowPaid, stockUp };
+}
+
+/** Alte Einträge reparieren, die mit früheren Fehlern angelegt wurden:
+ *  „Schoko“ mit Notiz „CAFET · Cappuccino Schoko“ heißt richtig „Cappuccino“;
+ *  „ja!“-Kaffee mit gewähltem „Jacobs“-Angebot („ja“ steckte in „Jacobs“) verliert die falsche Wahl. */
+export function repairItem(it: { name: string; note?: string | null; pick?: { title: string } | null }): { name?: string; pick?: null } | null {
+  const segs = (it.note ?? '').split(' · ').map((x) => x.trim()).filter(Boolean);
+  if (segs.length < 2) return null;
+  const out: { name?: string; pick?: null } = {};
+  if (FLAVOR.test(normalize(it.name))) {
+    const term = generalTerm(segs.slice(1).join(' '), segs[0]);
+    if (term && normalize(term) !== normalize(it.name) && isItemWord(term)) out.name = term;
+  }
+  const b = brandCore(segs[0]);
+  if (it.pick && b && !isItemWord(segs[0]) && !hasBrand(it.pick.title, b) && normalize(it.pick.title).split(' ').some((w) => w !== b && w.startsWith(b))) out.pick = null;
+  return Object.keys(out).length ? out : null;
 }
