@@ -504,6 +504,17 @@ await step('Sortenvorschlag: Toast, Wasser mit Marke, Eier als ganze Packung', a
   for (const n of ['Toast', 'Wasser', 'Eier']) { await removeItem(page, n); await itemName(page, n).waitFor({ state: 'detached' }); }
 });
 
+await step('Abgehakter Artikel ohne bekannten Preis: Sparen öffnet trotzdem', async () => {
+  await page.getByRole('button', { name: /^Liste/ }).click();
+  await page.getByLabel('Artikel hinzufügen').fill('Zahnstocher');
+  await page.keyboard.press('Enter');
+  await page.getByRole('button', { name: 'Zahnstocher abhaken' }).click();
+  await page.waitForTimeout(500);
+  await page.getByRole('button', { name: /^Sparen/ }).click();
+  await page.getByRole('heading', { name: 'Sparen' }).waitFor();
+  await page.getByRole('button', { name: /^Liste/ }).click();
+});
+
 await step('Sprache bleibt stumm: Ausweg über Tastatur-Diktat, wird gemerkt', async () => {
   // Spracherkennung nachstellen, die wie auf dem iPhone startet, aber nichts liefert
   await page.evaluate(() => {

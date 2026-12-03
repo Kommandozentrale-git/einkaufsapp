@@ -99,9 +99,11 @@ export function BudgetCard({ backend, household }: { backend: Backend; household
   const [val, setVal] = useState(household.budget ? String(household.budget) : '');
   if (!on) return null;
   const m = monthKey();
-  const cur = household.spend?.[m] ?? { total: 0, saved: 0, n: 0 };
+  // Abgehakte Artikel ohne bekannten Preis zählen nur mit (n), ohne Betrag: fehlende Felder sind 0
+  const full = (x?: { total?: number; saved?: number; n?: number }) => ({ total: x?.total ?? 0, saved: x?.saved ?? 0, n: x?.n ?? 0 });
+  const cur = full(household.spend?.[m]);
   const prevKey = monthKey(new Date(new Date().getFullYear(), new Date().getMonth(), 0).getTime() + 43200000);
-  const prev = household.spend?.[prevKey];
+  const prev = household.spend?.[prevKey] ? full(household.spend[prevKey]) : undefined;
   const monthName = new Date().toLocaleDateString('de-DE', { month: 'long' });
   const budget = household.budget ?? 0;
   const pct = budget ? Math.min(100, (cur.total / budget) * 100) : 0;
