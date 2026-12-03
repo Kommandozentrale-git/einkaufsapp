@@ -6,7 +6,7 @@ import { historyKey } from '../lib/backend';
 import { applyPrefs } from '../lib/prefs';
 import { ProductSheet } from './productPick';
 import { useFeature } from './bausteine';
-import { euro, round2 } from '../lib/savings';
+import { euro, isGenericItem, offerMatchesItem, round2 } from '../lib/savings';
 import { isIOS, listen, micDenied, preferKeyboard, rememberSpeechFailed, type Listening } from '../lib/speech';
 import { DictateHint } from './dictate';
 import { VarietyChips } from './varieties';
@@ -223,7 +223,7 @@ export function ListTab({ backend, user, household, items, savings, toast, offer
       <DueCard household={household} items={items} onAdd={(name, qty, unit) => { backend.addItems(household.id, user.uid, [{ name, qty, unit }]); toast(`${name} hinzugefügt`); }} />
 
       <ul class="items" aria-label="Offene Artikel">
-        {open.map((it) => <ItemRow key={it.id} it={it} backend={backend} hid={household.id} savings={savings} stores={household.selectedStores.length ? household.selectedStores : (savings?.plans[0]?.stores ?? [])} soon={soonFor(it)} onPick={featPick ? () => setPickId(it.id) : undefined} onToggle={(i) => setDone(backend, household, i, !i.done, savings)} extra={showWho ? <WhoChip it={it} household={household} backend={backend} /> : null} />)}
+        {open.map((it) => <ItemRow key={it.id} it={it} backend={backend} hid={household.id} savings={savings} stores={household.selectedStores.length ? household.selectedStores : (savings?.plans[0]?.stores ?? [])} soon={soonFor(it)} offers={offers} onPick={featPick ? () => setPickId(it.id) : undefined} onToggle={(i) => setDone(backend, household, i, !i.done, savings)} extra={showWho ? <WhoChip it={it} household={household} backend={backend} /> : null} />)}
       </ul>
 
       {done.length > 0 && (
@@ -257,7 +257,7 @@ export function ListTab({ backend, user, household, items, savings, toast, offer
   );
 }
 
-function ItemRow({ it, backend, hid, savings, onPick, soon, stores = [], onToggle, extra }: { it: ItemDoc; backend: Backend; hid: string; savings: SavingsResult | null; onPick?: () => void; soon?: string; stores?: string[]; onToggle: (i: ItemDoc) => void; extra?: ComponentChildren }) {
+function ItemRow({ it, backend, hid, savings, onPick, soon, stores = [], onToggle, extra, offers = [] }: { it: ItemDoc; backend: Backend; hid: string; savings: SavingsResult | null; onPick?: () => void; soon?: string; stores?: string[]; onToggle: (i: ItemDoc) => void; extra?: ComponentChildren; offers?: StoreOffer[] }) {
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(it.name);
   const analysis = savings?.analyses.find((a) => a.item.id === it.id);
@@ -299,6 +299,14 @@ function ItemRow({ it, backend, hid, savings, onPick, soon, stores = [], onToggl
               <IconTag size={13} /> {best[0]} · {euro(best[1].cost)}{best[1].offer.coupon ? ' · mit App/Coupon' : ''}
             </span>
           )}
+          {best && !it.done && <span class="offer-line" data-testid="offer-title">{best[1].offer.title}</span>}
+          {!best && !it.done && offers.length > 0 && (() => {
+            // Kein passendes Angebot: zeigen, was es von der Art sonst gibt (deutlich als andere Sorte)
+            const alt = isGenericItem(it.name) && !it.note ? null : offers.filter((o) => offerMatchesItem(o, it.name) && (!stores.length || stores.includes(o.store))).sort((a, b) => a.price - b.price)[0];
+            return alt
+              ? <button class="alt-offer" data-testid="alt-offer" onClick={onPick} disabled={!onPick}>Kein passendes Angebot. Andere Sorte im Angebot: <strong>{alt.title}</strong> · {euro(alt.price)} bei {alt.store}{onPick ? ' ›' : ''}</button>
+              : <span class="offer-line" data-testid="no-offer">Gerade nicht im Angebot</span>;
+          })()}
           {!it.done && (
             <div class="qty" aria-label="Menge">
               <button class="qbtn" aria-label="weniger" onClick={() => setQty(it.qty - step)}><IconMinus size={16} /></button>
