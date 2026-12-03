@@ -359,7 +359,11 @@ await step('Foto ohne Strichcode: Name eintippen, eigenes Foto bleibt', async ()
   await page.getByRole('button', { name: /^Favoriten/ }).click();
   await page.getByTestId('fav-photo').setInputFiles(path.join(fixtures, 'ohne-code.jpg'));
   const draft = page.getByRole('dialog', { name: 'Neuer Favorit' });
-  await draft.getByText('Kein Strichcode zu sehen').waitFor({ timeout: 20000 });
+  await draft.getByText('Kein Strichcode gefunden').waitFor({ timeout: 20000 });
+  await draft.getByRole('button', { name: 'Strichcode fotografieren' }).waitFor();
+  // Ohne Namen: Knopf erklärt sich statt ausgegraut zu sein
+  await draft.getByRole('button', { name: 'Als Favorit speichern' }).click();
+  await page.getByText('Bitte erst den Namen eintragen').waitFor();
   await draft.getByLabel('Name des Produkts').fill('Gouda vom Markt');
   await draft.getByRole('button', { name: 'Als Favorit speichern' }).click();
   const fav = page.getByTestId('favorite').filter({ hasText: 'Gouda vom Markt' });
@@ -368,6 +372,18 @@ await step('Foto ohne Strichcode: Name eintippen, eigenes Foto bleibt', async ()
   await page.getByLabel('Favorit eintippen').fill('Butter');
   await page.getByRole('button', { name: 'Favorit speichern' }).click();
   await page.getByTestId('favorite').filter({ hasText: 'Butter' }).getByTestId('fav-offer').waitFor();
+  await page.getByTestId('fav-overview').getByText(/jetzt im Angebot/).waitFor();
+  // Beim Anlegen wählen, wohin es kommt: nur Einkaufsliste
+  await page.getByRole('button', { name: '🛒 Einkaufsliste' }).click();
+  await page.getByLabel('Favorit eintippen').fill('Senf');
+  await page.getByRole('button', { name: 'Auf die Einkaufsliste' }).waitFor();
+  await page.keyboard.press('Enter');
+  await page.getByText('Senf auf die Einkaufsliste gesetzt').waitFor();
+  assert.equal(await page.getByTestId('favorite').filter({ hasText: /^Senf/ }).count(), 0);
+  await page.getByRole('button', { name: '⭐ Favoriten' }).click();
+  await page.getByRole('button', { name: /^Liste/ }).click();
+  await page.getByTestId('item').filter({ hasText: 'Senf' }).first().waitFor();
+  await page.getByRole('button', { name: /^Favoriten/ }).click();
 });
 
 await step('Kassenbon (Versuch): Artikel und Preise erkannt, prüfen, übernehmen', async () => {
@@ -382,9 +398,12 @@ await step('Kassenbon (Versuch): Artikel und Preise erkannt, prüfen, übernehme
   assert.ok(names.length >= 4, `nur ${names.length} Artikel erkannt`);
   assert.ok(names.some((n) => /butter/i.test(n)), 'Butter fehlt');
   await shot(page, '11-kassenbon');
-  await box.getByRole('button', { name: 'Preise übernehmen' }).click();
-  await page.getByText(/Preise von Lidl übernommen/).waitFor();
+  await box.getByRole('button', { name: /übernehmen/i }).click();
+  await page.getByText(/Preise von Lidl übernommen, \d+ neu bei den Favoriten/).waitFor();
   await page.getByText('Kerrygold Butter').first().waitFor();
+  // Bon-Artikel landen mit bezahltem Preis in den Favoriten
+  await page.getByRole('button', { name: /^Favoriten/ }).click();
+  await page.getByTestId('favorite').filter({ hasText: 'Kerrygold Butter' }).getByTestId('fav-paid').getByText(/Zuletzt bezahlt: .* bei Lidl/).waitFor();
 });
 
 await step('KI-Baustein (Gemini): Bon und Produkt ohne Strichcode erkannt', async () => {

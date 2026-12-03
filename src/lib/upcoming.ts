@@ -7,7 +7,7 @@ export interface SoonDeal { offer: StoreOffer; cost: number; save: number | null
 const DAYS = ['So.', 'Mo.', 'Di.', 'Mi.', 'Do.', 'Fr.', 'Sa.'];
 export function dayLabel(from: string, today = new Date()): string {
   const d = new Date(from.slice(0, 10) + 'T12:00:00');
-  const t = new Date(today.toISOString().slice(0, 10) + 'T12:00:00');
+  const t = new Date(today.getFullYear(), today.getMonth(), today.getDate(), 12);
   const diff = Math.round((d.getTime() - t.getTime()) / 86400000);
   if (diff === 1) return 'morgen';
   if (diff === 2) return 'übermorgen';

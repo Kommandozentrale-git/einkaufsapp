@@ -26,7 +26,7 @@ await page.goto(BASE);
 await page.getByLabel('Dein Name').fill('Uwe');
 await page.getByRole('button', { name: 'Haushalt anlegen' }).click();
 await page.getByLabel('Artikel hinzufügen').waitFor({ timeout: 60000 });
-for (const t of ['Milch, Weizen Toast, Eier, Butter', 'Coca-Cola, 500 g Hackfleisch, Bananen, 1 kg Äpfel', 'Kaffee, Wasser, Gouda, Salami', 'Klopapier, Joghurt, Nudeln, Tomaten, Brot, Fleisch']) {
+for (const t of ['Milch, Weizen Toast, Eier, Butter', 'Coca-Cola, 500 g Hackfleisch, Bananen, 1 kg Äpfel', 'Kaffee, Wasser, Gouda, Salami', 'Klopapier, Joghurt, Nudeln, Tomaten, Brot, Fleisch', 'Semmelbrösel Pommes Gewürz Kartoffeln']) {
   await page.getByLabel('Artikel hinzufügen').fill(t); await page.keyboard.press('Enter'); await page.waitForTimeout(700);
   const close = page.getByRole('button', { name: 'Vorschlag schließen' }); if (await close.isVisible().catch(() => false)) await close.click();
 }
@@ -37,6 +37,12 @@ await page.getByRole('button', { name: /^Bananen abhaken$/ }).or(page.getByRole(
 if (V === 'v3') {
   for (const t of await page.locator('.tile').all()) log.push((await t.innerText()).replace(/\s+/g, ' '));
 } else for (const t of await page.getByTestId('item').all()) log.push((await t.innerText()).replace(/\s+/g, ' '));
+// Favoriten wie bei Uwe: getippt mit Marke
+await page.getByRole('button', { name: /^Favoriten/ }).click();
+for (const f of ['CAFET Cappuccino Schoko', 'ja! Extra löslicher Kaffee', 'Coca-Cola Zero', 'Milka Alpenmilch Schokolade', 'Barilla Spaghetti', 'Persil Waschmittel']) {
+  await page.getByLabel('Favorit eintippen').fill(f); await page.keyboard.press('Enter'); await page.waitForTimeout(500);
+}
+await page.getByRole('button', { name: /^Liste/ }).click(); await page.waitForTimeout(800); await shot('01e-liste-mit-favoriten');
 for (const tab of ['Sparen', 'Tour', 'Favoriten', 'Mehr']) {
   const b = page.getByRole('button', { name: new RegExp('^' + tab) }); if (!(await b.count())) continue;
   await b.first().click(); await shot('02-' + tab.toLowerCase());

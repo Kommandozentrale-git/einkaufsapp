@@ -146,7 +146,7 @@ function App() {
     <div class="app">
       <main>
         {tab === 'liste' && <ListTab backend={backend} user={user} household={household} items={items} savings={savings} toast={toast} variant={VARIANT} online={online} goSave={() => setTab('sparen')} offers={offers?.offers ?? []} upcoming={offers?.upcoming ?? []} />}
-        {tab === 'favoriten' && featFav && <FavoritesTab backend={backend} user={user} household={household} items={items} offers={offers?.offers ?? []} upcoming={offers?.upcoming ?? []} toast={toast} />}
+        {tab === 'favoriten' && featFav && <FavoritesTab backend={backend} user={user} household={household} items={items} offers={offers?.offers ?? []} upcoming={offers?.upcoming ?? []} toast={toast} preferStores={household.selectedStores.length ? household.selectedStores : (savings?.plans[0]?.stores ?? [])} />}
         {tab === 'sparen' && <SaveTab backend={backend} household={household} savings={savings} offers={offers} allStores={allStores} goTour={() => setTab('tour')} toast={toast} />}
         {tab === 'tour' && <TourTab backend={backend} household={household} items={items} savings={savings} goSave={() => setTab('sparen')} toast={toast} />}
         {tab === 'mehr' && <MoreTab backend={backend} user={user} household={household} prices={prices} toast={toast} />}

@@ -44,7 +44,8 @@ const vibrate = (ms = 12) => { try { navigator.vibrate?.(ms); } catch { /* nicht
 export function ListTab({ backend, user, household, items, savings, toast, variant, online, goSave, offers, upcoming = [] }: Props) {
   const featSoon = useFeature('warten');
   const featShop = useFeature('einkaufsmodus');
-  const featFavDeals = useFeature('favhinweis') && useFeature('favoriten');
+  const featFav = useFeature('favoriten');
+  const featFavDeals = useFeature('favhinweis') && featFav;
   const [shopping, setShopping] = useState(false);
   const [text, setText] = useState('');
   const [listening, setListening] = useState(false);
@@ -279,7 +280,7 @@ export function ListTab({ backend, user, household, items, savings, toast, varia
 
       {recipeHint && <RecipeHint hit={recipeHint.hit} onClose={() => setRecipeHint(null)} onOpen={() => { setRecipe({ hit: recipeHint.hit, replace: recipeHint.name }); setRecipeHint(null); }} />}
       {recipe && <RecipeSheet hit={recipe.hit} onClose={() => setRecipe(null)} onAdd={addRecipe} />}
-      {featFavDeals && <FavDeals backend={backend} user={user} household={household} items={items} offers={offers} toast={toast} />}
+      {featFavDeals && <FavDeals backend={backend} user={user} household={household} items={items} offers={offers} upcoming={upcoming} preferStores={household.selectedStores.length ? household.selectedStores : (savings?.plans[0]?.stores ?? [])} toast={toast} />}
       <DueCard household={household} items={items} onAdd={(name, qty, unit) => add([{ name, qty, unit } as ParsedItem])} />
 
       {featQuick && <QuickChips household={household} openNames={new Set(open.map((i) => i.name.toLowerCase()))} onAdd={(p) => add([p])} />}
@@ -329,7 +330,7 @@ export function ListTab({ backend, user, household, items, savings, toast, varia
           ))}
         </section>
       )}
-      {items.length > 1 && <button class="link danger-link clear-all" onClick={clearAll}>Ganze Liste leeren</button>}
+      {items.length > 1 && <button class="link danger-link clear-all" onClick={clearAll}><IconTrash size={16} /> Zettel leeren</button>}
 
       {listening && (
         <div class="listening" role="status" aria-live="polite">
@@ -346,7 +347,7 @@ export function ListTab({ backend, user, household, items, savings, toast, varia
         </div>
       )}
 
-      {edit && <EditSheet extra={showWho ? <WhoChip it={edit} household={household} backend={backend} /> : null} it={edit} backend={backend} hid={household.id} best={bestFor(edit)} canPick={featPick} onPick={() => { setEditId(null); setPickId(edit.id); }} onClose={() => setEditId(null)} onRemove={(it) => { setEditId(null); remove(it); }} />}
+      {edit && <EditSheet extra={<>{showWho ? <WhoChip it={edit} household={household} backend={backend} /> : null}{featFav && <button class="chip" onClick={() => { backend.addFavorite(household.id, { name: edit.note && !edit.note.includes('·') ? `${edit.note} ${edit.name}` : edit.name, addedBy: user.uid, createdAt: Date.now() }); toast(`${edit.name} bei den Favoriten gemerkt`); }}>⭐ Zu den Favoriten</button>}</>} it={edit} backend={backend} hid={household.id} best={bestFor(edit)} canPick={featPick} onPick={() => { setEditId(null); setPickId(edit.id); }} onClose={() => setEditId(null)} onRemove={(it) => { setEditId(null); remove(it); }} />}
       {picking && <ProductSheet it={picking} offers={offers} backend={backend} hid={household.id} pref={household.history?.[historyKey(picking.name)]?.pref} onClose={() => setPickId(null)} />}
 
       <button class={`mic-fab ${listening ? 'active' : ''}`} onClick={mic} aria-label={listening ? 'Aufnahme beenden' : 'Per Sprache hinzufügen'}>
@@ -398,7 +399,8 @@ function AddBar({ inputRef, text, setText, onSubmit, household, openNames }: {
 }
 
 function QuickChips({ household, openNames, onAdd }: { household: Household; openNames: Set<string>; onAdd: (p: ParsedItem) => void }) {
-  const hist = Object.values(household.history ?? {}).sort((a, b) => b.n - a.n || b.t - a.t);
+  // Früher zusammengeklebte Sprach-Einträge („Semmelbrösel Pommes Gewürz Kartoffeln“) nicht als einen Artikel anbieten
+  const hist = Object.values(household.history ?? {}).filter((h) => h.name.split(' ').length < 3 || parseShoppingText(h.name).length < 2).sort((a, b) => b.n - a.n || b.t - a.t);
   const base: ParsedItem[] = hist.length >= 6
     ? hist.map((h) => ({ name: h.name, qty: h.qty || 1, unit: h.unit || 'Stk' }))
     : [...hist.map((h) => ({ name: h.name, qty: h.qty || 1, unit: h.unit || 'Stk' as Unit })), ...STARTER.map((n) => ({ name: n, qty: 1, unit: 'Stk' as Unit }))];

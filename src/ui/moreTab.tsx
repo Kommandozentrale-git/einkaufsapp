@@ -110,7 +110,7 @@ export function MoreTab({ backend, user, household, prices, toast }: Props) {
         </div>
       </section>
 
-      {featBon && <ReceiptCard backend={backend} household={household} toast={toast} />}
+      {featBon && <ReceiptCard backend={backend} household={household} toast={toast} uid={user.uid} />}
 
       <CardsSection toast={toast} />
 

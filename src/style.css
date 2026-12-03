@@ -111,7 +111,11 @@ label input { color: var(--text); }
 .big-emoji { font-size: 44px; }
 
 /* Eingabezeile */
-.addbar { display: flex; gap: 8px; position: sticky; top: 0; z-index: 5; padding: 8px 0; background: var(--bg); }
+.addbar { display: flex; gap: 8px; position: sticky; top: env(safe-area-inset-top); z-index: 5; padding: 8px 0; background: var(--bg); box-shadow: 0 -16px 0 var(--bg); }
+/* iPhone: unter Uhr und Akku scrollt nichts durch, dort liegt eine feste Fläche in Hintergrundfarbe */
+body::before { content: ''; position: fixed; top: 0; left: 0; right: 0; height: env(safe-area-inset-top); background: var(--bg); z-index: 45; pointer-events: none; }
+.fav-add .addbar { position: static; background: transparent; padding: 0; box-shadow: none; }
+.btn.wait { opacity: .75; }
 .addbar input { border-radius: 14px; padding: 13px 16px; box-shadow: var(--shadow); border-color: transparent; }
 
 /* Liste */
@@ -380,7 +384,8 @@ label.check input { width: 22px; height: 22px; flex: none; margin-top: 1px; }
 .shop-cart h3 { margin: 8px 0 6px; }
 .shop-start { display: inline-flex; align-items: center; gap: 6px; }
 .head-actions { gap: 8px; align-items: center; }
-.clear-all { display: block; margin: 18px auto 0; font-size: 14px; }
+/* links statt mittig: in der Mitte liegt der Mikrofon-Knopf */
+.clear-all { display: flex; align-items: center; gap: 6px; margin: 18px 0 0; font-size: 14px; }
 .danger-link { color: var(--danger, #c0392b); }
 .tour-done { margin-top: 12px; }
 .tour-done summary { cursor: pointer; padding: 8px 0; }
@@ -390,8 +395,14 @@ label.check input { width: 22px; height: 22px; flex: none; margin-top: 1px; }
 .fav-more { list-style: none; padding: 0; margin: 6px 0 0; display: grid; gap: 6px; }
 .fav-pick { width: 100%; display: flex; justify-content: space-between; gap: 10px; text-align: left; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); color: inherit; }
 .fav-pick:disabled { opacity: .55; }
+.dest { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.fav-overview { display: flex; gap: 6px; flex-wrap: wrap; margin: 0 0 12px; }
+.fav-overview .ov { font-size: 13px; padding: 6px 10px; border-radius: 999px; background: var(--surface-2); }
+.fav-overview .ov.now { background: var(--accent-soft); color: var(--save); }
+.fav-overview .ov.soon { background: var(--warn-soft); color: var(--warn-ink); }
 .fav-deals { display: grid; gap: 8px; }
 .fav-deal { display: grid; gap: 8px; padding: 10px 12px; border-radius: 14px; background: var(--warn-soft); color: var(--warn-ink); }
+.fav-deal.soon { background: var(--surface-2); color: var(--text); }
 .fav-deal-text { font-size: 14px; line-height: 1.35; }
 .fav-deal .row { justify-content: space-between; align-items: center; }
 .card.fav.has-deal { border: 2px solid var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
