@@ -18,14 +18,15 @@ const FAIL_KEY = 'einkaufsapp-sprache-tastatur';
 export const isIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const standalone = () => (navigator as unknown as { standalone?: boolean }).standalone === true || matchMedia('(display-mode: standalone)').matches;
 
-/** Auf dem iPhone als Homebildschirm-App liefert die Spracherkennung des Browsers oft nichts.
- *  Dort (und nachdem sie einmal stumm geblieben ist) nutzen wir das Diktieren der Tastatur. */
+/** Tastatur-Diktat nur, wenn die Spracherkennung der App fehlt oder zweimal hintereinander stumm blieb. */
 export function preferKeyboard(): boolean {
   if (!speechSupported()) return true;
   // Erst nach zwei stummen Versuchen hintereinander, und nur für drei Tage: ein einzelner Aussetzer sperrt das Mikrofon der App nicht mehr dauerhaft
   const f = failures();
   if (f.n >= 2 && Date.now() - f.t < 3 * 864e5) return true;
-  return isIOS() && standalone();
+  // Sonst immer zuerst direkt in die App sprechen (auch als Homebildschirm-App auf dem iPhone).
+  // Bleibt es stumm, hilft der Hinweis mit dem Tastatur-Mikrofon weiter.
+  return false;
 }
 function failures(): { n: number; t: number } {
   try {
