@@ -7,7 +7,7 @@ import { historyKey } from '../lib/backend';
 import { ProductSheet } from './productPick';
 import { useFeature } from './bausteine';
 import { applyPrefs } from '../lib/prefs';
-import { CHAIN_WORDS, FILLER_WORDS, normalize } from '../lib/savings';
+import { CHAIN_WORDS, FILLER_WORDS, isGenericItem, normalize, offerMatchesItem } from '../lib/savings';
 import { euro, evaluatePlan, round2 } from '../lib/savings';
 import { isIOS, listen, micDenied, preferKeyboard, rememberSpeechFailed, type Listening } from '../lib/speech';
 import { DictateHint } from './dictate';
@@ -207,6 +207,13 @@ export function ListTab({ backend, user, household, items, savings, toast, varia
     return [...m.entries()].sort((a, b) => categoryOrder(a[0]) - categoryOrder(b[0]));
   })();
 
+  // Kein passendes Angebot: zeigen, was es von der Art sonst gibt (deutlich als andere Sorte)
+  const altFor = (it: ItemDoc): StoreOffer | null | undefined => {
+    if (!offers.length || it.done || bestFor(it)) return undefined;
+    if (isGenericItem(it.name) && !it.note) return null;
+    const shops = household.selectedStores;
+    return offers.filter((o) => offerMatchesItem(o, it.name) && (!shops.length || shops.includes(o.store))).sort((a, b) => a.price - b.price)[0] ?? null;
+  };
   const bestFor = (it: ItemDoc) => {
     const a = savings?.analyses.find((x) => x.item.id === it.id);
     if (!a) return null;
@@ -262,6 +269,12 @@ export function ListTab({ backend, user, household, items, savings, toast, varia
         </div>
       </header>
 
+      {open.length > 0 && !(plan && plan.total > 0) && (
+        <div class="summary" data-testid="summary">
+          <span><strong>{open.length}</strong> Artikel</span>
+          <span class="muted small">{!offers.length ? 'Angebote werden geladen …' : 'Für diese Artikel gerade kein passendes Angebot'}</span>
+        </div>
+      )}
       {open.length > 0 && plan && plan.total > 0 && (
         <button class="summary" onClick={goSave} data-testid="summary">
           <span><strong>{open.length}</strong> {open.length === 1 ? 'Artikel' : 'Artikel'}</span>
@@ -314,7 +327,7 @@ export function ListTab({ backend, user, household, items, savings, toast, varia
             <h2 class="group-h"><span aria-hidden="true">{c.emoji}</span> {c.name}</h2>
             {variant === 'v2' ? (
               <ul class="items">
-                {list.map((it) => <ItemRow key={it.id} it={it} backend={backend} hid={household.id} best={bestFor(it)} soon={soonFor(it)} onPick={featPick ? () => setPickId(it.id) : undefined} onToggle={toggle} onRemove={remove} who={multi && !showWho ? household.memberNames[it.addedBy] : undefined} extra={showWho ? <WhoChip it={it} household={household} backend={backend} /> : null} />)}
+                {list.map((it) => <ItemRow key={it.id} it={it} backend={backend} hid={household.id} best={bestFor(it)} alt={altFor(it)} soon={soonFor(it)} onPick={featPick ? () => setPickId(it.id) : undefined} onToggle={toggle} onRemove={remove} who={multi && !showWho ? household.memberNames[it.addedBy] : undefined} extra={showWho ? <WhoChip it={it} household={household} backend={backend} /> : null} />)}
               </ul>
             ) : (
               <ul class="tiles">
@@ -446,8 +459,8 @@ function OfferBadge({ best }: { best: Best }) {
   );
 }
 
-function ItemRow({ it, backend, hid, best, onToggle, onRemove, who, onPick, soon, extra }: {
-  it: ItemDoc; backend: Backend; hid: string; best: Best; soon?: string; onToggle: (i: ItemDoc) => void; onRemove: (i: ItemDoc) => void; who?: string; onPick?: () => void; extra?: ComponentChildren;
+function ItemRow({ it, backend, hid, best, onToggle, onRemove, who, onPick, soon, extra, alt }: {
+  it: ItemDoc; backend: Backend; hid: string; best: Best; soon?: string; alt?: StoreOffer | null; onToggle: (i: ItemDoc) => void; onRemove: (i: ItemDoc) => void; who?: string; onPick?: () => void; extra?: ComponentChildren;
 }) {
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(it.name);
@@ -486,6 +499,10 @@ function ItemRow({ it, backend, hid, best, onToggle, onRemove, who, onPick, soon
                 {best ? <><IconTag size={13} /> {best[0]} · {euro(best[1].cost)}{best[1].offer.coupon ? ` · ${best[1].offer.couponHint ?? 'mit App/Coupon'}` : ''} ›</> : 'Sorte wählen ›'}
               </button>
             ) : <OfferBadge best={best} />}
+            {best && <span class="offer-line" data-testid="offer-title">{best[1].offer.title}</span>}
+            {!best && alt !== undefined && (alt
+              ? <button class="alt-offer" data-testid="alt-offer" onClick={onPick} disabled={!onPick}>Kein passendes Angebot. Andere Sorte im Angebot: <strong>{alt.title}</strong> · {euro(alt.price)} bei {alt.store}{onPick ? ' ›' : ''}</button>
+              : <span class="offer-line" data-testid="no-offer">Gerade nicht im Angebot</span>)}
             {who && <span class="who" title={`hinzugefügt von ${who}`} aria-label={`von ${who}`}>{who.slice(0, 1).toUpperCase()}</span>}
             {extra}
           </div>

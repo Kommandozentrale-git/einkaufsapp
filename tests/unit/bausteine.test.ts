@@ -93,3 +93,13 @@ describe('Alte Einträge reparieren', () => {
     expect(repairItem({ name: 'Toast', note: 'Vollkorn' })).toBeNull();
   });
 });
+
+import { matchesForItem } from '../../src/lib/savings';
+describe('Sorte grenzt ein', () => {
+  const o = (id: string, title: string) => ({ id, title, price: 5, chain: 'X' });
+  const offers = [o('1', 'Melitta Bella Crema Kaffee'), o('2', 'Nestlé Nescafé Classic'), o('3', 'Barissimo Löslicher Kaffee Gold'), o('4', 'Nescafé Dolce Gusto Kaffee')];
+  it('löslich nur gegen löslich, Nescafé Classic zählt dazu', () => {
+    expect(matchesForItem({ name: 'Kaffee', note: 'ja! · Extra löslicher Kaffee' }, offers).map((x) => x.id).sort()).toEqual(['2', '3']);
+    expect(matchesForItem({ name: 'Kaffee', note: 'Pads' }, offers)).toEqual([]);
+  });
+});

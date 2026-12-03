@@ -105,6 +105,7 @@ export const FILLER_WORDS = new Set(['original', 'classic', 'klassik', 'klassisc
 /** Andere Namen für dieselbe Sache, wie sie in Prospekten stehen. */
 const SYNONYMS: Record<string, string[]> = {
   klopapier: ['toilettenpapier'], toilettenpapier: ['klopapier'],
+  kaffee: ['nescaf', 'nescafe'],
   kuechenrolle: ['kuechentuecher', 'kuechenrollen', 'kuechenpapier'], kuechenpapier: ['kuechentuecher', 'kuechenrolle'],
   zahnpasta: ['zahncreme'], zahncreme: ['zahnpasta'],
   haehnchenbrust: ['haehnchenbrustfilet'], haehnchen: ['haehnchenbrustfilet', 'haehnchenschenkel'],
@@ -254,11 +255,19 @@ export function matchesForItem<T extends Offer>(item: Pick<Item, 'name' | 'note'
   const words = normalize(note).split(' ').filter((w) => w.length >= 3 && !/\d/.test(w) && !FILLER_WORDS.has(w) && !NOTE_NOISE.has(w) && !own.has(w));
   if (!words.length) return all;
   const stem = (w: string) => w.replace(/(er|es|en|em|e|n|s)$/, '');
-  const fit = all.filter((o) => { const t = normalize(`${o.title} ${o.brand ?? ''}`).replace(/ /g, ''); return words.some((w) => t.includes(stem(w))); });
+  const fit = all.filter((o) => { const t = normalize(`${o.title} ${o.brand ?? ''}`).replace(/ /g, ''); return words.some((w) => t.includes(stem(w)) || !!KIND_ALTS[stem(w)]?.test(t)); });
   if (fit.length) return fit;
   // Bei einer echten Sorte (löslich, Pads, Bohnen …) lieber nichts als etwas Unpassendes
   return words.some((w) => STRICT_KIND.test(w)) ? [] : all;
 }
+
+/** Sorten, die im Prospekt oft anders heißen: Nescafé Classic ist löslicher Kaffee, auch ohne das Wort „löslich“ */
+const KIND_ALTS: Record<string, RegExp> = {
+  loeslich: /instant|nescafe?(?!dolce)\w*(classic|gold|crema)|kroenungloeslich|kaffeesticks/,
+  instant: /loeslich|nescafe?(?!dolce)\w*(classic|gold|crema)/,
+  pad: /pads|senseo/,
+  kapsel: /kapseln|dolcegusto|nespresso|tassimo|cafissimo/,
+};
 
 const NOTE_NOISE = new Set(['eigenmarke', 'extra', 'original', 'classic', 'klassisch', 'neu', 'packung', 'stueck']);
 const STRICT_KIND = /^(loeslich|instant|pad|pads|kapsel|bohne|ganze|gemahlen|laktosefrei|alkoholfrei|zero|light|entkoffeiniert|vegan|glutenfrei)/;
