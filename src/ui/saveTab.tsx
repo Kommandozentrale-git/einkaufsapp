@@ -4,7 +4,7 @@ import type { OffersState } from '../lib/offers';
 import { formatQty } from '../lib/parser';
 import type { Plan, SavingsResult } from '../lib/savings';
 import { euro, evaluatePlan, priceKey } from '../lib/savings';
-import { BudgetCard } from './extras';
+import { BonMonthCard, BudgetCard } from './extras';
 
 interface Props {
   backend: Backend;
@@ -13,10 +13,11 @@ interface Props {
   offers: OffersState | null;
   allStores: string[];
   goTour: () => void;
-  toast: (m: string) => void;
+  toast: (m: string, undo?: () => void) => void;
+  uid?: string;
 }
 
-export function SaveTab({ backend, household, savings, offers, allStores, goTour, toast }: Props) {
+export function SaveTab({ backend, household, savings, offers, allStores, goTour, toast, uid }: Props) {
   const choose = async (stores: string[]) => {
     await backend.updateHousehold(household.id, { selectedStores: stores });
     toast('Geschäfte gewählt');
@@ -128,6 +129,7 @@ export function SaveTab({ backend, household, savings, offers, allStores, goTour
           <p class="muted tiny">Alle Beträge sind Schätzungen aus Prospekt-Angeboten und euren eingetragenen Preisen. Persönliche Coupons aus Payback, Lidl Plus oder der Rewe-App kann die App nicht sehen; Angebote, die nur mit App oder Karte gelten, sind markiert.</p>
         </>
       )}
+      <BonMonthCard backend={backend} household={household} toast={toast} uid={uid} />
       <BudgetCard backend={backend} household={household} />
     </div>
   );

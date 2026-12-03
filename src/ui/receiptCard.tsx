@@ -8,13 +8,18 @@ import { euro, normalize, priceKey, round2 } from '../lib/savings';
 import { IconCamera } from './icons';
 import { useFeature } from './bausteine';
 import { aiReadReceipt } from '../lib/ai';
+import { historyKey } from '../lib/backend';
+import { CATEGORIES, byId } from '../lib/categories';
+import { bonCategory, expandBon, localMonth, saveBonPhoto } from '../lib/bons';
+import { generalTerm } from '../lib/products';
 
-interface Row { on: boolean; name: string; price: number; qty: number }
+interface Row { on: boolean; name: string; price: number; qty: number; cat: string; catSet?: boolean }
 
 /** Keine Produkte: Pfand, Tüten, Rabatte, Zwischensummen */
 const NOT_PRODUCT = /pfand|leergut|tuete|tasche|rabatt|coupon|summe|zwischen|gutschein|bonus|payback|mwst|steuer|rueckgeld|bar\b|ec\b|karte/;
 
 export function ReceiptCard({ backend, household, toast, uid = '' }: { backend: Backend; household: Household; toast: (m: string) => void; uid?: string }) {
+  const featMonth = useFeature('bonmonat');
   const featFavs = useFeature('bonfavoriten') && useFeature('favoriten');
   const [favs, setFavs] = useState<FavoriteDoc[]>([]);
   useEffect(() => (featFavs ? backend.watchFavorites(household.id, setFavs) : undefined), [backend, household.id, featFavs]);
@@ -22,6 +27,7 @@ export function ReceiptCard({ backend, household, toast, uid = '' }: { backend: 
   const [rows, setRows] = useState<Row[] | null>(null);
   const [rec, setRec] = useState<Receipt | null>(null);
   const [rawText, setRawText] = useState('');
+  const [photo, setPhoto] = useState<Blob | null>(null);
   const [chain, setChain] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);
   const featAi = useFeature('gemini');
@@ -47,9 +53,10 @@ export function ReceiptCard({ backend, household, toast, uid = '' }: { backend: 
         setHow('Gelesen auf dem Handy');
       }
       setRawText(text);
+      setPhoto(file);
       setRec(r);
       setChain(r.chain ?? '');
-      setRows(r.lines.map((l) => ({ on: true, name: prettyName(l.text), price: l.price, qty: l.qty })));
+      setRows(r.lines.map((l) => { const name = prettyName(l.text); return { on: true, name, price: l.price, qty: l.qty, cat: bonCategory(name, household.bonCats) }; }));
     } catch {
       toast('Der Bon konnte nicht gelesen werden. Bitte noch einmal mit mehr Licht versuchen.');
     } finally {
@@ -77,6 +84,21 @@ export function ReceiptCard({ backend, household, toast, uid = '' }: { backend: 
         else { await backend.addFavorite(household.id, { name: n, paid, bought: 1, source: 'bon', addedBy: uid, createdAt: at }); added++; }
       }
     }
+    // Monatsübersicht und „wo gibt es was“: der ganze Bon wird im Haushalt gemerkt
+    if (featMonth && chosen.length) {
+      const at = Date.now();
+      const store = chain.trim() || 'Unbekanntes Geschäft';
+      const id = `b${at.toString(36)}`;
+      const lines = chosen.map((r) => ({ n: r.name.trim().slice(0, 60), p: round2(r.price), c: r.cat }));
+      const set: Record<string, unknown> = { [`bons.${localMonth(at)}.${id}`]: { at, store, total: round2(lines.reduce((s, l) => s + l.p, 0)), lines } };
+      for (const r of chosen) {
+        if (r.catSet) set[`bonCats.${historyKey(r.name.trim())}`] = r.cat;
+        const n = r.name.trim();
+        if (chain.trim() && n.length >= 3 && !NOT_PRODUCT.test(normalize(n))) set[`bonWhere.${historyKey(generalTerm(expandBon(n)))}`] = { store: chain.trim(), price: round2(r.price / Math.max(1, r.qty)), at };
+      }
+      await backend.bump(household.id, set);
+      if (photo) await saveBonPhoto(id, photo);
+    }
     toast(`${chosen.length} ${chosen.length === 1 ? 'Preis' : 'Preise'}${chain ? ` von ${chain}` : ''} übernommen${added ? `, ${added} neu bei den Favoriten` : ''}`);
     setRows(null);
     setRec(null);
@@ -103,13 +125,18 @@ export function ReceiptCard({ backend, household, toast, uid = '' }: { backend: 
           ) : (
             <>
               <label>Geschäft<input value={chain} onInput={(e) => setChain(e.currentTarget.value)} aria-label="Geschäft" placeholder="z. B. Lidl" /></label>
-              <p class="small muted">{how}. Bitte prüfen: Namen könnt ihr ändern, Falsches abwählen.</p>
+              <p class="small muted">{how}. Bitte prüfen: Namen, Preis{featMonth ? ' und Warengruppe' : ''} könnt ihr ändern, Falsches abwählen.</p>
               <ul class="receipt-rows">
                 {rows.map((r, i) => (
                   <li key={i} class={r.on ? '' : 'off'}>
                     <input type="checkbox" checked={r.on} onChange={(e) => set(i, { on: e.currentTarget.checked })} aria-label={`${r.name} übernehmen`} />
                     <input class="rname" value={r.name} onInput={(e) => set(i, { name: e.currentTarget.value })} aria-label="Artikelname" />
-                    <span class="rprice">{r.qty > 1 ? `${r.qty}× ` : ''}{euro(r.price)}</span>
+                    <input class="rprice" inputMode="decimal" value={r.price.toFixed(2).replace('.', ',')} onChange={(e) => { const v = parseFloat(e.currentTarget.value.replace(',', '.')); if (v >= 0) set(i, { price: round2(v) }); }} aria-label={`Preis ${r.name}`} />
+                    {featMonth && (
+                      <select class="rcat" value={r.cat} onChange={(e) => set(i, { cat: e.currentTarget.value, catSet: true })} aria-label={`Warengruppe ${r.name}`} title={byId(r.cat).name}>
+                        {CATEGORIES.map((c) => <option key={c.id} value={c.id}>{c.emoji} {c.name}</option>)}
+                      </select>
+                    )}
                   </li>
                 ))}
               </ul>

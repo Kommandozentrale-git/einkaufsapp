@@ -157,7 +157,7 @@ export class FirebaseBackend implements Backend {
         misses = 0;
         cb({
           id: hid, name: d.name, code: d.code ?? '', members: d.members ?? [], memberNames: d.memberNames ?? {},
-          places: d.places ?? DEFAULT_PLACES, selectedStores: d.selectedStores ?? [], maxStores: d.maxStores ?? 2, history: d.history ?? {}, shopOrder: d.shopOrder ?? {}, spend: d.spend ?? {}, budget: d.budget ?? null, inStore: d.inStore ?? null,
+          places: d.places ?? DEFAULT_PLACES, selectedStores: d.selectedStores ?? [], maxStores: d.maxStores ?? 2, history: d.history ?? {}, shopOrder: d.shopOrder ?? {}, spend: d.spend ?? {}, budget: d.budget ?? null, inStore: d.inStore ?? null, bons: d.bons ?? {}, bonCats: d.bonCats ?? {}, bonWhere: d.bonWhere ?? {},
         });
       }, (e) => { if (debug) console.log('DBG household-error', e.code); if (!stopped) gone(); });
     };

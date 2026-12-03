@@ -9,7 +9,11 @@ import { recipeFor, scaleIngredients, type RecipeHit } from '../lib/recipes';
 import { euro, evaluatePlan, round2, type SavingsResult } from '../lib/savings';
 import { loadStoresFile } from '../lib/offers';
 import { useFeature } from './bausteine';
-import { IconClose, IconMinus, IconPlus } from './icons';
+import { IconCamera, IconClose, IconMinus, IconPlus } from './icons';
+import { ReceiptCard } from './receiptCard';
+import { loadBonPhoto, localMonth, monthSummary, type Bon } from '../lib/bons';
+import { CATEGORIES, byId } from '../lib/categories';
+import { historyKey } from '../lib/backend';
 
 /* ---------- Rezept → Zutaten ---------- */
 
@@ -331,6 +335,136 @@ function AddCard({ onClose, onSave }: { onClose: () => void; onSave: (c: Loyalty
         <label>Kartennummer<input value={code} inputMode="text" onInput={(e) => { setCode(e.currentTarget.value); setFormat(''); }} placeholder="steht unter dem Strichcode" aria-label="Kartennummer" /></label>
         {err && <p class="error" role="alert">{err}</p>}
         <button class="btn primary big" disabled={busy} onClick={save}>{busy ? 'Einen Moment …' : 'Speichern'}</button>
+      </div>
+    </div>
+  );
+}
+
+/* ---------- Ausgaben je Warengruppe aus Kassenbons ---------- */
+
+export function BonMonthCard({ backend, household, toast, uid = '' }: { backend: Backend; household: Household; toast: (m: string, undo?: () => void) => void; uid?: string }) {
+  const fMonth = useFeature('bonmonat');
+  const fBon = useFeature('bon');
+  const on = fMonth && fBon;
+  const [ago, setAgo] = useState(0); // 0 = dieser Monat, 1 = letzter Monat
+  const [openCat, setOpenCat] = useState<string | null>(null);
+  const [scan, setScan] = useState(false);
+  const [showBon, setShowBon] = useState<string | null>(null);
+  if (!on) return null;
+  const now = new Date();
+  const mDate = new Date(now.getFullYear(), now.getMonth() - ago, 15);
+  const m = localMonth(mDate.getTime());
+  const bons = household.bons?.[m] ?? {};
+  const sum = monthSummary(bons);
+  const monthName = mDate.toLocaleDateString('de-DE', { month: 'long' });
+  const hasPrev = Object.keys(household.bons?.[localMonth(new Date(now.getFullYear(), now.getMonth() - 1, 15).getTime())] ?? {}).length > 0;
+  const max = sum.byCat[0]?.sum ?? 0;
+
+  const recat = (id: string, i: number, c: string) => {
+    const b = bons[id];
+    if (!b) return;
+    const lines = b.lines.map((l, k) => (k === i ? { ...l, c } : l));
+    backend.bump(household.id, { [`bons.${m}.${id}.lines`]: lines, [`bonCats.${historyKey(b.lines[i].n)}`]: c });
+  };
+  const removeBon = (id: string) => {
+    const b = bons[id];
+    backend.bump(household.id, { [`bons.${m}.${id}`]: null });
+    toast(`Bon von ${b.store} entfernt`, () => backend.bump(household.id, { [`bons.${m}.${id}`]: b }));
+  };
+
+  return (
+    <section class="extra-card" data-testid="bon-month">
+      <div class="row between">
+        <h3>Ausgaben laut Kassenbons</h3>
+        {(hasPrev || ago > 0) && (
+          <div class="chips" role="group" aria-label="Monat">
+            <button class={`chip ${ago === 0 ? 'on' : ''}`} onClick={() => setAgo(0)}>Dieser Monat</button>
+            <button class={`chip ${ago === 1 ? 'on' : ''}`} onClick={() => setAgo(1)}>Letzter</button>
+          </div>
+        )}
+      </div>
+      {sum.n === 0 ? (
+        <p class="muted small">Fotografiert eure Kassenbons. Dann steht hier, wie viel ihr im {monthName} insgesamt und z. B. für Fleisch oder Süßes ausgegeben habt.</p>
+      ) : (
+        <>
+          <p class="bon-total"><strong>{euro(sum.total)}</strong> <span class="muted small">im {monthName} · {sum.n} {sum.n === 1 ? 'Bon' : 'Bons'}</span></p>
+          <ul class="bon-cats">
+            {sum.byCat.map((g) => {
+              const cat = byId(g.c);
+              return (
+                <li key={g.c}>
+                  <button class="bon-cat" onClick={() => setOpenCat(openCat === g.c ? null : g.c)} aria-expanded={openCat === g.c} data-testid="bon-cat">
+                    <span class="bon-cat-name">{cat.emoji} {cat.name}</span>
+                    <span class="bon-bar" aria-hidden="true"><span style={{ width: `${max ? (g.sum / max) * 100 : 0}%` }} /></span>
+                    <span class="bon-sum">{euro(g.sum)}</span>
+                  </button>
+                  {openCat === g.c && (
+                    <ul class="bon-lines">
+                      {g.lines.map((l) => (
+                        <li key={`${l.id}-${l.i}`}>
+                          <span class="grow">{l.n}<span class="muted tiny"> · {l.store}, {new Date(l.at).toLocaleDateString('de-DE', { day: 'numeric', month: 'numeric' })}</span></span>
+                          <span class="bon-sum">{euro(l.p)}</span>
+                          <select value={l.c} onChange={(e) => recat(l.id, l.i, e.currentTarget.value)} aria-label={`Warengruppe von ${l.n} ändern`}>
+                            {CATEGORIES.map((c) => <option key={c.id} value={c.id}>{c.emoji} {c.name}</option>)}
+                          </select>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+          <p class="muted tiny">Warengruppen sind aus den abgekürzten Bon-Namen geschätzt. Falsches antippen und berichtigen, die App merkt es sich.</p>
+          <details class="bon-list" open={sum.n <= 3}>
+            <summary class="small">{sum.n === 1 ? "Euren Bon" : `Eure ${sum.n} Bons`} im {monthName} ansehen</summary>
+            <ul>
+              {Object.entries(bons).sort((a, b) => b[1].at - a[1].at).map(([id, b]) => (
+                <li key={id}>
+                  <button class="bon-open" onClick={() => setShowBon(id)} data-testid="bon-open">
+                    <span>{new Date(b.at).toLocaleDateString('de-DE', { weekday: 'short', day: 'numeric', month: 'numeric' })} · {b.store}</span>
+                    <strong>{euro(b.total)} ›</strong>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </details>
+        </>
+      )}
+      {showBon && bons[showBon] && <BonSheet bon={bons[showBon]} id={showBon} onRecat={(i, c) => recat(showBon, i, c)} onRemove={() => { removeBon(showBon); setShowBon(null); }} onClose={() => setShowBon(null)} />}
+      {ago === 0 && (scan ? <ReceiptCard backend={backend} household={household} toast={toast} uid={uid} /> : <button class="btn soft" onClick={() => setScan(true)} data-testid="bon-scan"><IconCamera size={18} /> Kassenbon fotografieren</button>)}
+    </section>
+  );
+}
+
+function BonSheet({ bon, id, onRecat, onRemove, onClose }: { bon: Bon; id: string; onRecat: (i: number, c: string) => void; onRemove: () => void; onClose: () => void }) {
+  const [url, setUrl] = useState<string | null | undefined>(undefined);
+  const [big, setBig] = useState(false);
+  useEffect(() => {
+    let u: string | null = null;
+    loadBonPhoto(id).then((b) => { u = b ? URL.createObjectURL(b) : null; setUrl(u); });
+    return () => { if (u) URL.revokeObjectURL(u); };
+  }, [id]);
+  const day = new Date(bon.at).toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' });
+  return (
+    <div class="sheet-backdrop" onClick={onClose}>
+      <div class="sheet" role="dialog" aria-modal="true" aria-label={`Bon von ${bon.store}`} onClick={(e) => e.stopPropagation()}>
+        <div class="row between"><h2>{bon.store}</h2><button class="iconbtn ghost" onClick={onClose} aria-label="Schließen"><IconClose /></button></div>
+        <p class="muted small">{day} · {bon.lines.length} Artikel · <strong>{euro(bon.total)}</strong></p>
+        {url && <button class={`bon-photo ${big ? 'big' : ''}`} onClick={() => setBig(!big)} aria-label={big ? 'Foto verkleinern' : 'Foto vergrößern'}><img src={url} alt="Foto vom Kassenbon" /></button>}
+        {url === null && <p class="muted tiny">Das Foto gibt es nur auf dem Handy, mit dem der Bon fotografiert wurde.</p>}
+        <ul class="bon-lines">
+          {bon.lines.map((l, i) => (
+            <li key={i}>
+              <span class="grow">{l.n}</span>
+              <span class="bon-sum">{euro(l.p)}</span>
+              <select value={l.c} onChange={(e) => onRecat(i, e.currentTarget.value)} aria-label={`Warengruppe von ${l.n} ändern`}>
+                {CATEGORIES.map((c) => <option key={c.id} value={c.id}>{c.emoji} {c.name}</option>)}
+              </select>
+            </li>
+          ))}
+        </ul>
+        <button class="link danger-link" onClick={onRemove}>Bon entfernen</button>
       </div>
     </div>
   );

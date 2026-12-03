@@ -21,6 +21,12 @@ export interface Household {
   spend?: Record<string, { total: number; saved: number; n: number }>;
   /** Monatsbudget in Euro (optional) */
   budget?: number | null;
+  /** Eingelesene Kassenbons je Monat ("2026-12") und Bon-Kennung */
+  bons?: Record<string, Record<string, import('./bons').Bon>>;
+  /** Eure Berichtigungen der Warengruppe je Bon-Artikel */
+  bonCats?: Record<string, string>;
+  /** Wo es einen Artikel laut Kassenbon zuletzt gab (Schlüssel: Oberbegriff) */
+  bonWhere?: Record<string, { store: string; price: number; at: number }>;
   /** Wer ist gerade im Laden? */
   inStore?: { uid: string; name: string; store?: string; at: number } | null;
 }

@@ -241,7 +241,22 @@ await step('Bausteine: Einkaufsmodus, Rezept → Zutaten, Monatsübersicht, Kund
   await page.getByTestId('shop-start').click();
   const shop = page.getByRole('dialog', { name: 'Einkaufen' });
   await shop.getByTestId('shop-item').first().waitFor();
+  // Nach Geschäften aufgeteilt, mit Weg
+  await shop.locator('.shop-stop-head a', { hasText: 'Weg' }).first().waitFor();
   await shop.getByRole('button', { name: 'Einkauf beenden' }).click();
+  // Kassenbon in Sparen: Monatsübersicht je Warengruppe, einzelner Bon mit Foto
+  await page.getByRole('button', { name: /^Sparen/ }).click();
+  const month = page.getByTestId('bon-month');
+  await month.getByTestId('bon-scan').click();
+  await page.getByTestId('receipt-photo').setInputFiles(path.join(fixtures, 'kassenbon.jpg'));
+  const box = page.getByRole('group', { name: 'Erkannte Artikel' });
+  await box.waitFor({ timeout: 90000 });
+  await box.getByRole('button', { name: /übernehmen/i }).click();
+  await month.getByTestId('bon-cat').filter({ hasText: 'Milch & Käse' }).waitFor();
+  await month.getByTestId('bon-open').first().click();
+  await page.getByRole('dialog', { name: 'Bon von Lidl' }).getByRole('img', { name: 'Foto vom Kassenbon' }).waitFor();
+  await page.getByRole('dialog', { name: 'Bon von Lidl' }).getByRole('button', { name: 'Schließen' }).click();
+  await page.getByRole('button', { name: /^Liste/ }).click();
   await page.getByLabel('Artikel hinzufügen').fill('Lasagne für 6');
   await page.keyboard.press('Enter');
   const sheet = page.getByRole('dialog', { name: 'Zutaten für Lasagne' });
