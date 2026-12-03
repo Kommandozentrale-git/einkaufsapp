@@ -9,7 +9,7 @@ import { useFeature } from './bausteine';
 import { applyPrefs } from '../lib/prefs';
 import { CHAIN_WORDS, FILLER_WORDS, isGenericItem, normalize, offerMatchesItem } from '../lib/savings';
 import { euro, evaluatePlan, round2 } from '../lib/savings';
-import { isIOS, listen, micDenied, preferKeyboard, rememberSpeechFailed, type Listening } from '../lib/speech';
+import { forgetSpeechFailed, isIOS, listen, micDenied, preferKeyboard, rememberSpeechFailed, type Listening } from '../lib/speech';
 import { DictateHint } from './dictate';
 import { VarietyChips } from './varieties';
 import { defaultPack, varietiesFor } from '../lib/varieties';
@@ -140,10 +140,10 @@ export function ListTab({ backend, user, household, items, savings, toast, varia
     await addText(t);
   };
 
-  const mic = () => {
+  const mic = (direct = false) => {
     if (listening) { recRef.current?.stop(); return; }
     // Diktieren über die Tastatur: sofort im selben Tipp, damit sich die Tastatur öffnet
-    if (preferKeyboard()) { vibrate(20); setDictating('Jetzt sprechen'); inputRef.current?.focus(); return; }
+    if (!direct && preferKeyboard()) { vibrate(20); setDictating('Jetzt sprechen'); inputRef.current?.focus(); return; }
     vibrate(20);
     setLive('');
     let blocked = false;
@@ -152,7 +152,7 @@ export function ListTab({ backend, user, household, items, savings, toast, varia
     micDenied().then((d) => { if (d) { blocked = true; setMicBlocked(true); setDictating('Mikrofon ist nicht freigegeben'); recRef.current?.stop(); } });
     const r = listen({
       onText: (t) => setLive(t),
-      onEnd: (t) => { setListening(false); setLive(''); recRef.current = null; if (t.trim()) addText(t); },
+      onEnd: (t) => { setListening(false); setLive(''); recRef.current = null; if (t.trim()) { forgetSpeechFailed(); addText(t); } },
       onNothing: () => {
         setListening(false); setLive(''); recRef.current = null;
         // Auf dem iPhone bleibt die Browser-Spracherkennung oft stumm: ab jetzt direkt die Tastatur nutzen
@@ -287,7 +287,7 @@ export function ListTab({ backend, user, household, items, savings, toast, varia
       <InStoreBanner household={household} user={user} />
 
       <AddBar inputRef={inputRef} text={text} setText={setText} onSubmit={(e: Event) => { setDictating(''); submit(e); }} household={household} openNames={open.map((i) => i.name.toLowerCase())} />
-      {dictating && <DictateHint text={text} note={dictating} blocked={micBlocked} onClose={() => { setDictating(''); setMicBlocked(false); }} />}
+      {dictating && <DictateHint text={text} note={dictating} blocked={micBlocked} onClose={() => { setDictating(''); setMicBlocked(false); }} onTryMic={() => { setDictating(''); inputRef.current?.blur(); mic(true); }} />}
       {suggest && (() => {
         const it = open.find((i) => i.name.toLowerCase() === suggest.toLowerCase());
         const v = varietiesFor(suggest);
@@ -377,7 +377,7 @@ export function ListTab({ backend, user, household, items, savings, toast, varia
       {edit && <EditSheet extra={<>{showWho ? <WhoChip it={edit} household={household} backend={backend} /> : null}{featFav && <button class="chip" onClick={() => { backend.addFavorite(household.id, { name: edit.note && !edit.note.includes('·') ? `${edit.note} ${edit.name}` : edit.name, addedBy: user.uid, createdAt: Date.now() }); toast(`${edit.name} bei den Favoriten gemerkt`); }}>⭐ Zu den Favoriten</button>}</>} it={edit} backend={backend} hid={household.id} best={bestFor(edit)} canPick={featPick} onPick={() => { setEditId(null); setPickId(edit.id); }} onClose={() => setEditId(null)} onRemove={(it) => { setEditId(null); remove(it); }} />}
       {picking && <ProductSheet it={picking} offers={offers} backend={backend} hid={household.id} pref={household.history?.[historyKey(picking.name)]?.pref} onClose={() => setPickId(null)} />}
 
-      <button class={`mic-fab ${listening ? 'active' : ''}`} onClick={mic} aria-label={listening ? 'Aufnahme beenden' : 'Per Sprache hinzufügen'}>
+      <button class={`mic-fab ${listening ? 'active' : ''}`} onClick={() => mic()} aria-label={listening ? 'Aufnahme beenden' : 'Per Sprache hinzufügen'}>
         <IconMic size={30} />
       </button>
     </div>

@@ -519,10 +519,20 @@ await step('Sprache bleibt stumm: Ausweg über Tastatur-Diktat, wird gemerkt', a
   await page.keyboard.press('Enter');
   await waitQty(page, 'Eier', '10');
   assert.equal(await page.locator('.dictate').count(), 0);
-  // beim nächsten Mal gleich die Tastatur
+  // Ein Aussetzer sperrt das App-Mikrofon nicht: zweiter Versuch geht wieder über die Spracherkennung
+  await page.getByRole('button', { name: 'Per Sprache hinzufügen' }).click();
+  await page.getByText('🎤 Bitte über die Tastatur sprechen').waitFor();
+  await page.getByRole('button', { name: 'Hinweis schließen' }).click();
+  // nach zwei stummen Versuchen gleich die Tastatur, mit Knopf zurück zum App-Mikrofon
   await page.getByRole('button', { name: 'Per Sprache hinzufügen' }).click();
   await page.getByText('🎤 Jetzt sprechen').waitFor();
-  await page.getByRole('button', { name: 'Hinweis schließen' }).click();
+  await page.evaluate(() => {
+    window.SpeechRecognition = window.webkitSpeechRecognition = class { start() { setTimeout(() => { this.onresult?.({ resultIndex: 0, results: [Object.assign([{ transcript: 'drei Zitronen' }], { isFinal: true })] }); setTimeout(() => this.onend?.(), 50); }, 200); } stop() { this.onend?.(); } abort() {} };
+  });
+  await page.getByTestId('try-mic').click();
+  await waitQty(page, 'Zitronen', '3');
+  assert.equal(await page.evaluate(() => localStorage.getItem('einkaufsapp-sprache-tastatur')), null, 'Erfolg setzt das Mikrofon der App wieder frei');
+  await removeItem(page, 'Zitronen');
   await removeItem(page, 'Eier');
   await page.evaluate(() => localStorage.removeItem('einkaufsapp-sprache-tastatur'));
   // Mikrofon gesperrt: App sagt, wie man es freigibt

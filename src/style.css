@@ -490,3 +490,4 @@ label.check input { width: 22px; height: 22px; flex: none; margin-top: 1px; }
 .bon-photo { padding: 0; border: 0; background: none; border-radius: 12px; overflow: hidden; max-height: 180px; }
 .bon-photo img { width: 100%; display: block; object-fit: cover; object-position: top; max-height: 180px; }
 .bon-photo.big, .bon-photo.big img { max-height: none; }
+.dictate .try-mic { justify-self: start; margin-top: 4px; }

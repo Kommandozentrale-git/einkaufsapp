@@ -1,9 +1,9 @@
 // Diktieren über die Tastatur: funktioniert auf jedem iPhone und Android, auch als Homebildschirm-App.
 // Zeigt, was gerade erkannt wird (Artikel mit Mengen), bevor es auf die Liste kommt.
 import { formatQty, parseShoppingText } from '../lib/parser';
-import { inAppBrowser, isIOS, micHelp } from '../lib/speech';
+import { inAppBrowser, isIOS, micHelp, speechSupported } from '../lib/speech';
 
-export function DictateHint({ text, note, onClose, blocked }: { text: string; note: string; onClose: () => void; blocked?: boolean }) {
+export function DictateHint({ text, note, onClose, blocked, onTryMic }: { text: string; note: string; onClose: () => void; blocked?: boolean; onTryMic?: () => void }) {
   const parsed = text.trim() ? parseShoppingText(text) : [];
   return (
     <div class="dictate" role="status" aria-live="polite">
@@ -32,6 +32,9 @@ export function DictateHint({ text, note, onClose, blocked }: { text: string; no
             {parsed.map((p, i) => <span class="chip on" key={i}>{p.qty !== 1 || p.unit !== 'Stk' ? `${formatQty(p.qty, p.unit)} ` : ''}{p.name}</span>)}
           </div>
         </>
+      )}
+      {!parsed.length && onTryMic && !blocked && speechSupported() && (
+        <button class="btn soft small try-mic" onClick={onTryMic} data-testid="try-mic">🎤 Lieber direkt in die App sprechen</button>
       )}
     </div>
   );
