@@ -9,7 +9,7 @@ import { useFeature } from './bausteine';
 import { applyPrefs } from '../lib/prefs';
 import { CHAIN_WORDS, FILLER_WORDS, isGenericItem, normalize, offerMatchesItem } from '../lib/savings';
 import { euro, evaluatePlan, round2 } from '../lib/savings';
-import { forgetSpeechFailed, isIOS, listen, micDenied, preferKeyboard, rememberSpeechFailed, type Listening } from '../lib/speech';
+import { forgetSpeechFailed, isIOS, listen, micDenied, preferKeyboard, rememberSpeechFailed, speechDeaf, type Listening } from '../lib/speech';
 import { DictateHint } from './dictate';
 import { VarietyChips } from './varieties';
 import { defaultPack, varietiesFor } from '../lib/varieties';
@@ -143,7 +143,7 @@ export function ListTab({ backend, user, household, items, savings, toast, varia
   const mic = (direct = false) => {
     if (listening) { recRef.current?.stop(); return; }
     // Diktieren über die Tastatur: sofort im selben Tipp, damit sich die Tastatur öffnet
-    if (!direct && preferKeyboard()) { vibrate(20); setDictating('Jetzt sprechen'); inputRef.current?.focus(); return; }
+    if (!direct && (preferKeyboard() || speechDeaf())) { vibrate(20); setDictating('Jetzt sprechen'); inputRef.current?.focus(); return; }
     vibrate(20);
     setLive('');
     let blocked = false;

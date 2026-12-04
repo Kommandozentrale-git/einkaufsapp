@@ -99,10 +99,21 @@ function App() {
   useEffect(() => {
     if (!household) return;
     let alive = true;
-    const load = () => loadOffers(household.places).then((o) => alive && setOffers(o));
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    const load = () => loadOffers(household.places).then((o) => {
+      if (!alive) return;
+      // Bei einem Fehlschlag die letzten guten Angebote behalten und bald erneut versuchen
+      setOffers((prev) => (o.offers.length || !prev?.offers.length ? o : prev));
+      clearTimeout(retry);
+      if (o.missing.length || !o.offers.length) retry = setTimeout(load, 20_000);
+    });
     load();
     const t = setInterval(load, 15 * 60_000);
-    return () => { alive = false; clearInterval(t); };
+    // Handy-Apps schlafen im Hintergrund: beim Zurückkommen und bei Netz gleich auffrischen
+    const wake = () => { if (document.visibilityState === 'visible') load(); };
+    document.addEventListener('visibilitychange', wake);
+    window.addEventListener('online', load);
+    return () => { alive = false; clearInterval(t); clearTimeout(retry); document.removeEventListener('visibilitychange', wake); window.removeEventListener('online', load); };
   }, [placesKey]);
 
   // Artikel und Orte an den Angebotsabruf melden (nur Suchbegriffe, keine persönlichen Daten)
