@@ -102,7 +102,7 @@ for (const device of ['iPhone 13', 'Pixel 7']) {
     await fav.getByRole('button', { name: 'Steht auf der Liste' }).waitFor();
   });
   if (device === 'iPhone 13') await step(`${tag} Kassenbon (Versuch) wird auf dem Handy gelesen`, async () => {
-    await page.getByRole('button', { name: /^Mehr/ }).click();
+    await page.getByRole('button', { name: /^Ausgaben/ }).click();
     await page.getByTestId('receipt-photo').setInputFiles(new URL('../fixtures/kassenbon.jpg', import.meta.url).pathname);
     const box = page.getByRole('group', { name: 'Erkannte Artikel' });
     await box.waitFor({ timeout: 120000 });

@@ -397,7 +397,9 @@ await step('Foto ohne Strichcode: Name eintippen, eigenes Foto bleibt', async ()
 });
 
 await step('Kassenbon (Versuch): Artikel und Preise erkannt, prüfen, übernehmen', async () => {
-  await page.getByRole('button', { name: /^Mehr/ }).click();
+  // Eigener Reiter „Ausgaben“ unten in der Leiste
+  await page.getByRole('button', { name: /^Ausgaben/ }).click();
+  await page.getByRole('heading', { name: 'Ausgaben', exact: true }).waitFor();
   await page.getByTestId('receipt-photo').setInputFiles(path.join(fixtures, 'kassenbon.jpg'));
   const box = page.getByRole('group', { name: 'Erkannte Artikel' });
   await box.waitFor({ timeout: 90000 });
@@ -412,12 +414,13 @@ await step('Kassenbon (Versuch): Artikel und Preise erkannt, prüfen, übernehme
   await shot(page, '11-kassenbon');
   await box.getByRole('button', { name: /übernehmen/i }).click();
   await page.getByText(/Preise von Lidl übernommen, \d+ neu bei den Favoriten/).waitFor();
+  await page.getByRole('button', { name: /^Mehr/ }).click();
   await page.getByText('Kerrygold Butter').first().waitFor();
   // Bon-Artikel landen mit bezahltem Preis in den Favoriten
   await page.getByRole('button', { name: /^Favoriten/ }).click();
   await page.getByTestId('favorite').filter({ hasText: 'Kerrygold Butter' }).getByTestId('fav-paid').getByText(/Zuletzt bezahlt: .* bei Lidl/).waitFor();
   // Monatsübersicht aus dem Bon: gesamt und je Warengruppe, Zuordnung berichtigen
-  await page.getByRole('button', { name: /^Sparen/ }).click();
+  await page.getByRole('button', { name: /^Ausgaben/ }).click();
   const month = page.getByTestId('bon-month');
   await month.getByText(/1 Bon/).first().waitFor();
   const cats = await month.getByTestId('bon-cat').allInnerTexts();
@@ -439,6 +442,7 @@ await step('Kassenbon (Versuch): Artikel und Preise erkannt, prüfen, übernehme
 await step('KI-Baustein (Gemini): Bon und Produkt ohne Strichcode erkannt', async () => {
   await page.getByRole('button', { name: /^Mehr/ }).click();
   await page.getByRole('checkbox', { name: 'KI-Erkennung mit Gemini' }).check();
+  await page.getByRole('button', { name: /^Ausgaben/ }).click();
   await page.getByTestId('receipt-photo').setInputFiles(path.join(fixtures, 'kassenbon.jpg'));
   const box = page.getByRole('group', { name: 'Erkannte Artikel' });
   await box.getByText(/Gelesen von Gemini/).waitFor({ timeout: 20000 });
@@ -610,7 +614,7 @@ await step('Bausteine: Rezept → Zutaten, Monatsübersicht, Kundenkarte', async
   // Abhaken zählt in die Monatsübersicht
   if (VARIANT === 'v3') await page.getByRole('button', { name: 'Lasagneplatten abhaken' }).click();
   else await row(page, 'Lasagneplatten').getByRole('button', { name: 'Lasagneplatten abhaken' }).click();
-  await page.getByRole('button', { name: /^Sparen/ }).click();
+  await page.getByRole('button', { name: /^Ausgaben/ }).click();
   await page.getByTestId('budget').getByText(/\d+ Artikel abgehakt/).waitFor();
   await page.getByTestId('budget').getByRole('button', { name: 'Budget festlegen' }).click();
   await page.getByLabel('Monatsbudget in Euro').fill('400');
