@@ -22,32 +22,36 @@ const cache = new Map<string, { at: number; file: OfferFile | null }>();
 /** Alle Versionen teilen sich die Angebotsdaten im Hauptordner. */
 export const APP_ROOT = import.meta.env.BASE_URL.replace(/v\d+\/$/, '');
 
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** Holt eine Datei mit bis zu drei Versuchen (schwaches Netz beim Öffnen der App auf dem Handy). */
+async function fetchJson<T>(url: string): Promise<T | null> {
+  for (let i = 0; i < 3; i++) {
+    try {
+      const res = await fetch(url, { cache: 'no-cache' });
+      if (res.ok) return (await res.json()) as T;
+      if (res.status === 404) return null;
+    } catch { /* nächster Versuch */ }
+    await wait(i === 0 ? 800 : 2500);
+  }
+  return null;
+}
+
 export async function loadOfferFile(plz: string, base = APP_ROOT): Promise<OfferFile | null> {
   const c = cache.get(plz);
-  if (c && Date.now() - c.at < 10 * 60_000) return c.file;
-  let file: OfferFile | null = null;
-  try {
-    const res = await fetch(`${base}data/offers/${plz}.json`, { cache: 'no-cache' });
-    if (res.ok) file = (await res.json()) as OfferFile;
-  } catch {
-    file = c?.file ?? null;
-  }
-  cache.set(plz, { at: Date.now(), file });
-  return file;
+  // Gute Daten 10 Minuten merken; ein Fehlschlag wird nicht gemerkt, damit es gleich wieder versucht wird
+  if (c?.file && Date.now() - c.at < 10 * 60_000) return c.file;
+  const file = await fetchJson<OfferFile>(`${base}data/offers/${plz}.json`);
+  if (file && Array.isArray(file.offers)) { cache.set(plz, { at: Date.now(), file }); return file; }
+  return c?.file ?? null; // lieber die letzten guten Angebote zeigen als gar keine
 }
 
 const storeCache = new Map<string, { at: number; file: StoresFile | null }>();
 export async function loadStoresFile(plz: string, base = APP_ROOT): Promise<StoresFile | null> {
   const c = storeCache.get(plz);
   if (c && Date.now() - c.at < 60 * 60_000) return c.file;
-  let file: StoresFile | null = null;
-  try {
-    const res = await fetch(`${base}data/stores/${plz}.json`, { cache: 'no-cache' });
-    if (res.ok) file = (await res.json()) as StoresFile;
-  } catch {
-    file = c?.file ?? null;
-  }
-  storeCache.set(plz, { at: Date.now(), file });
+  const file = (await fetchJson<StoresFile>(`${base}data/stores/${plz}.json`)) ?? c?.file ?? null;
+  if (file) storeCache.set(plz, { at: Date.now(), file });
   return file;
 }
 

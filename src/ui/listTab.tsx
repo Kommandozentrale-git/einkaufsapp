@@ -7,7 +7,7 @@ import { applyPrefs } from '../lib/prefs';
 import { ProductSheet } from './productPick';
 import { useFeature } from './bausteine';
 import { euro, isGenericItem, offerMatchesItem, round2 } from '../lib/savings';
-import { forgetSpeechFailed, isIOS, listen, micDenied, preferKeyboard, rememberSpeechFailed, type Listening } from '../lib/speech';
+import { forgetSpeechFailed, isIOS, listen, micDenied, preferKeyboard, rememberSpeechFailed, speechDeaf, type Listening } from '../lib/speech';
 import { DictateHint } from './dictate';
 import { VarietyChips } from './varieties';
 import { defaultPack, varietiesFor } from '../lib/varieties';
@@ -111,7 +111,7 @@ export function ListTab({ backend, user, household, items, savings, toast, offer
   const mic = (direct = false) => {
     if (listening) { recRef.current?.stop(); return; }
     // Diktieren über die Tastatur: sofort im selben Tipp, damit sich die Tastatur öffnet
-    if (!direct && preferKeyboard()) { setDictating('Jetzt sprechen'); inputRef.current?.focus(); return; }
+    if (!direct && (preferKeyboard() || speechDeaf())) { setDictating('Jetzt sprechen'); inputRef.current?.focus(); return; }
     setLive('');
     let blocked = false;
     const fallback = () => { if (blocked) return; setDictating('Bitte über die Tastatur sprechen'); inputRef.current?.focus(); };
