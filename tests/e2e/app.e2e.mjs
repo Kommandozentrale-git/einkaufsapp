@@ -264,9 +264,8 @@ await step('Bausteine: Einkaufsmodus, Rezept → Zutaten, Monatsübersicht, Kund
   await shop.locator('.shop-stop-head a', { hasText: 'Weg' }).first().waitFor();
   await shop.getByRole('button', { name: 'Einkauf beenden' }).click();
   // Kassenbon in Sparen: Monatsübersicht je Warengruppe, einzelner Bon mit Foto
-  await page.getByRole('button', { name: /^Sparen/ }).click();
+  await page.getByRole('button', { name: /^Ausgaben/ }).click();
   const month = page.getByTestId('bon-month');
-  await month.getByTestId('bon-scan').click();
   await page.getByTestId('receipt-photo').setInputFiles(path.join(fixtures, 'kassenbon.jpg'));
   const box = page.getByRole('group', { name: 'Erkannte Artikel' });
   await box.waitFor({ timeout: 90000 });
@@ -285,7 +284,7 @@ await step('Bausteine: Einkaufsmodus, Rezept → Zutaten, Monatsübersicht, Kund
   await v1row('Lasagneplatten').waitFor();
   assert.equal(await v1row('Zwiebeln').count(), 0);
   await v1row('Lasagneplatten').getByRole('button', { name: 'Lasagneplatten abhaken' }).click();
-  await page.getByRole('button', { name: /^Sparen/ }).click();
+  await page.getByRole('button', { name: /^Ausgaben/ }).click();
   await page.getByTestId('budget').getByText(/\d+ Artikel abgehakt/).waitFor();
   await page.getByRole('button', { name: /^Mehr/ }).click();
   await page.getByTestId('cards').getByRole('button', { name: '+ Karte hinzufügen' }).click();

@@ -344,13 +344,13 @@ function AddCard({ onClose, onSave }: { onClose: () => void; onSave: (c: Loyalty
 
 /* ---------- Ausgaben je Warengruppe aus Kassenbons ---------- */
 
-export function BonMonthCard({ backend, household, toast, uid = '' }: { backend: Backend; household: Household; toast: (m: string, undo?: () => void) => void; uid?: string }) {
+export function BonMonthCard({ backend, household, toast, uid = '', scanOpen = false }: { backend: Backend; household: Household; toast: (m: string, undo?: () => void) => void; uid?: string; scanOpen?: boolean }) {
   const fMonth = useFeature('bonmonat');
   const fBon = useFeature('bon');
   const on = fMonth && fBon;
   const [ago, setAgo] = useState(0); // 0 = dieser Monat, 1 = letzter Monat
   const [openCat, setOpenCat] = useState<string | null>(null);
-  const [scan, setScan] = useState(false);
+  const [scan, setScan] = useState(scanOpen);
   const [showBon, setShowBon] = useState<string | null>(null);
   if (!on) return null;
   const now = new Date();
@@ -468,6 +468,18 @@ function BonSheet({ bon, id, onRecat, onRemove, onClose }: { bon: Bon; id: strin
         </ul>
         <button class="link danger-link" onClick={onRemove}>Bon entfernen</button>
       </div>
+    </div>
+  );
+}
+
+/* ---------- Reiter „Ausgaben“: Kassenbons, Monatssumme, je Warengruppe ---------- */
+
+export function ExpensesTab({ backend, household, toast, uid }: { backend: Backend; household: Household; toast: (m: string, undo?: () => void) => void; uid: string }) {
+  return (
+    <div class="tab">
+      <header class="topbar"><h1>Ausgaben</h1><span class="muted small">Was ihr gekauft und bezahlt habt</span></header>
+      <BonMonthCard backend={backend} household={household} toast={toast} uid={uid} scanOpen />
+      <BudgetCard backend={backend} household={household} />
     </div>
   );
 }

@@ -26,6 +26,7 @@ interface Props {
 
 export function MoreTab({ backend, user, household, prices, toast }: Props) {
   const featBon = useFeature('bon');
+  const featBonMonth = useFeature('bonmonat'); // dann steht der Kassenbon im Reiter „Ausgaben“
   const [renewing, setRenewing] = useState(false);
   const [own, setOwn] = useState('');
   const [ownErr, setOwnErr] = useState('');
@@ -171,7 +172,7 @@ export function MoreTab({ backend, user, household, prices, toast }: Props) {
         </div>
       </section>
 
-      {featBon && <ReceiptCard backend={backend} household={household} toast={toast} uid={user.uid} />}
+      {featBon && !featBonMonth && <ReceiptCard backend={backend} household={household} toast={toast} uid={user.uid} />}
 
       <CardsSection toast={toast} />
 
