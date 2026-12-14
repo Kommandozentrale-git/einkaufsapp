@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>Einkauf aufs Handy holen</title>
+<meta name="theme-color" content="#0f9d58" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-title" content="Einkauf" />
+<link rel="manifest" href="manifest.webmanifest" />
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml" />
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
+<style>
+  :root { --g:#0f9d58; --gd:#0b7a44; --bg:#f6f8f7; --card:#fff; --t:#14201b; --m:#5b6b64; --b:#dfe7e3; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#0b1210; --card:#131d19; --t:#e8f1ec; --m:#9db0a7; --b:#24332d; } }
+  * { box-sizing:border-box; }
+  body { margin:0; font:17px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--t);
+         padding:max(20px,env(safe-area-inset-top)) 18px max(28px,env(safe-area-inset-bottom)); }
+  main { max-width:460px; margin:0 auto; }
+  .kopf { text-align:center; margin:8px 0 22px; }
+  .kopf img { width:88px; height:88px; border-radius:22px; box-shadow:0 6px 20px rgba(15,157,88,.25); }
+  h1 { font-size:26px; margin:14px 0 4px; }
+  .kopf p { margin:0; color:var(--m); }
+  .karte { background:var(--card); border:1px solid var(--b); border-radius:18px; padding:18px; margin:14px 0; }
+  .wahl { display:flex; gap:6px; background:var(--card); border:1px solid var(--b); border-radius:14px; padding:5px; }
+  .wahl a { flex:1; text-align:center; padding:10px 4px; border-radius:10px; color:var(--t); text-decoration:none; font-weight:600; font-size:15px; }
+  .wahl a.an { background:var(--g); color:#fff; }
+  .klein { color:var(--m); font-size:14px; margin:8px 2px 0; }
+  .knopf { display:block; width:100%; border:0; border-radius:16px; padding:18px; font:inherit; font-size:20px; font-weight:700;
+           background:var(--g); color:#fff; text-align:center; text-decoration:none; cursor:pointer; }
+  .knopf:active { background:var(--gd); }
+  .knopf.hell { background:transparent; color:var(--g); border:2px solid var(--g); font-size:17px; padding:14px; margin-top:10px; }
+  ol { margin:0; padding:0; list-style:none; counter-reset:s; }
+  ol li { counter-increment:s; display:flex; gap:12px; align-items:flex-start; padding:10px 0; }
+  ol li + li { border-top:1px solid var(--b); }
+  ol li::before { content:counter(s); flex:0 0 32px; height:32px; border-radius:50%; background:var(--g); color:#fff; font-weight:700;
+                  display:flex; align-items:center; justify-content:center; }
+  .sym { display:inline-flex; align-items:center; justify-content:center; min-width:28px; height:28px; padding:0 6px; border-radius:8px;
+         background:var(--bg); border:1px solid var(--b); font-weight:700; vertical-align:middle; }
+  h2 { font-size:19px; margin:0 0 10px; }
+  .ok { text-align:center; font-size:19px; }
+  .ok b { color:var(--g); font-size:44px; display:block; line-height:1; margin-bottom:6px; }
+  #adresse, #adresse2 { word-break:break-all; }
+  [hidden] { display:none !important; }
+</style>
+</head>
+<body>
+<main>
+  <div class="kopf">
+    <img src="icons/icon-192.png" alt="" />
+    <h1>Einkauf aufs Handy holen</h1>
+    <p>Danach ist die App wie jede andere auf dem Startbildschirm.</p>
+  </div>
+
+  <div class="wahl" id="wahl"></div>
+  <p class="klein" id="wahl-text"></p>
+
+  <!-- Fertig / schon installiert -->
+  <section class="karte ok" id="fertig" hidden>
+    <b>✓</b>
+    <span id="fertig-text">Fertig! Das Symbol „<span class="name"></span>“ ist jetzt auf deinem Startbildschirm.</span>
+    <a class="knopf hell" href="./">App jetzt öffnen</a>
+  </section>
+
+  <!-- Android Chrome: Knopf -->
+  <section class="karte" id="knopf-bereich" hidden>
+    <button class="knopf" id="installieren">Jetzt installieren</button>
+    <p class="klein">Danach im Fenster noch auf <b>Installieren</b> tippen.</p>
+  </section>
+
+  <!-- Android, aber nicht in Chrome -->
+  <section class="karte" id="nicht-chrome" hidden>
+    <h2>Bitte in Chrome öffnen</h2>
+    <p style="margin-top:0">Nur mit Chrome bleibt die App sicher auf dem Startbildschirm.</p>
+    <a class="knopf" id="chrome-link" href="#">In Chrome öffnen</a>
+    <p class="klein">Klappt das nicht: Chrome öffnen und diese Adresse eintippen:<br /><b id="adresse"></b></p>
+  </section>
+
+  <!-- Android Chrome ohne Knopf -->
+  <section class="karte" id="android-schritte" hidden>
+    <h2>So geht's</h2>
+    <ol>
+      <li><span>Oben rechts auf die drei Punkte <span class="sym">⋮</span> tippen.</span></li>
+      <li><span>Auf <b>„App installieren“</b> tippen. Steht dort nur <b>„Zum Startbildschirm hinzufügen“</b>, das nehmen und dann <b>„Installieren“</b> wählen.</span></li>
+      <li><span>Auf <b>„Installieren“</b> tippen. Fertig.</span></li>
+    </ol>
+    <p class="klein">Steht im Menü <b>„App öffnen“</b>, ist sie schon installiert.</p>
+  </section>
+
+  <!-- iPhone -->
+  <section class="karte" id="iphone-schritte" hidden>
+    <h2>So geht's auf dem iPhone</h2>
+    <ol>
+      <li><span>Unten auf das Teilen-Zeichen <span class="sym">⬆︎</span> tippen (das Viereck mit dem Pfeil nach oben).</span></li>
+      <li><span>Etwas nach unten wischen und <b>„Zum Home-Bildschirm“</b> antippen.</span></li>
+      <li><span>Oben rechts auf <b>„Hinzufügen“</b> tippen. Fertig.</span></li>
+    </ol>
+    <p class="klein" id="iphone-safari" hidden>Wichtig: Diese Seite dafür in <b>Safari</b> öffnen (den Link lange drücken und „In Safari öffnen“ wählen).</p>
+  </section>
+
+  <!-- Computer -->
+  <section class="karte" id="computer" hidden>
+    <h2>Bitte auf dem Handy öffnen</h2>
+    <p style="margin:0">Schick dir diesen Link aufs Handy und öffne ihn dort:<br /><b id="adresse2"></b></p>
+  </section>
+
+  <p class="klein" id="alt-hinweis" style="text-align:center">Ein altes Einkauf-Symbol kannst du danach löschen. Deine Liste bleibt erhalten.</p>
+</main>
+<script>
+(function () {
+  var VERSIONEN = [
+    { pfad: '', name: 'Liste', app: 'Einkauf', text: 'Eine Liste, Angebote gleich dabei.' },
+    { pfad: 'v2/', name: 'Warengruppen', app: 'Einkauf 2', text: 'Liste nach Obst, Kühlregal usw. sortiert.' },
+    { pfad: 'v3/', name: 'Kacheln', app: 'Einkauf 3', text: 'Große Kacheln zum Antippen.' }
+  ];
+  var basis = location.pathname.replace(/(v2\/|v3\/)?(installieren(\.html)?)?$/, '');
+  var hier = /\/v2\//.test(location.pathname) ? 1 : /\/v3\//.test(location.pathname) ? 2 : 0;
+  var wahl = document.getElementById('wahl');
+  VERSIONEN.forEach(function (v, i) {
+    var a = document.createElement('a');
+    a.href = basis + v.pfad + 'installieren.html';
+    a.textContent = v.name;
+    if (i === hier) { a.className = 'an'; a.setAttribute('aria-current', 'page'); }
+    wahl.appendChild(a);
+  });
+  document.getElementById('wahl-text').textContent = VERSIONEN[hier].text;
+  Array.prototype.forEach.call(document.querySelectorAll('.name'), function (el) { el.textContent = VERSIONEN[hier].app; });
+
+  var adresse = location.href.split('#')[0].split('?')[0];
+  document.getElementById('adresse').textContent = adresse;
+  document.getElementById('adresse2').textContent = adresse;
+
+  var ua = navigator.userAgent;
+  var android = /Android/i.test(ua);
+  var ios = /iPhone|iPad|iPod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  var samsung = /SamsungBrowser/i.test(ua);
+  var andererBrowser = /Firefox|FxiOS|OPR|Opera|EdgA|MiuiBrowser|HuaweiBrowser|YaBrowser|UCBrowser|DuckDuckGo|; wv\)|FBAN|FBAV|Instagram|WhatsApp/i.test(ua);
+  var chromeAndroid = android && /Chrome\//.test(ua) && !samsung && !andererBrowser;
+  var iosSafari = ios && /Safari/i.test(ua) && !/CriOS|FxiOS|EdgiOS|GSA|; wv\)/i.test(ua);
+  var installiert = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+
+  function zeige(id) { document.getElementById(id).hidden = false; }
+  function verstecke(id) { document.getElementById(id).hidden = true; }
+
+  if (installiert) {
+    document.getElementById('fertig-text').textContent = 'Die App ist schon installiert.';
+    zeige('fertig');
+    verstecke('alt-hinweis');
+  } else if (android && !chromeAndroid) {
+    var ohne = adresse.replace(/^https?:\/\//, '');
+    document.getElementById('chrome-link').href = 'intent://' + ohne + '#Intent;scheme=https;package=com.android.chrome;end';
+    zeige('nicht-chrome');
+  } else if (chromeAndroid) {
+    zeige('android-schritte');
+  } else if (ios) {
+    zeige('iphone-schritte');
+    if (!iosSafari) zeige('iphone-safari');
+  } else {
+    zeige('computer');
+    verstecke('alt-hinweis');
+  }
+
+  var angebot = null;
+  window.addEventListener('beforeinstallprompt', function (e) {
+    e.preventDefault();
+    angebot = e;
+    if (installiert) return;
+    zeige('knopf-bereich');
+    verstecke('android-schritte');
+    verstecke('nicht-chrome');
+    verstecke('computer');
+  });
+  document.getElementById('installieren').addEventListener('click', function () {
+    if (!angebot) return;
+    angebot.prompt();
+    angebot.userChoice.then(function (w) {
+      angebot = null;
+      if (w && w.outcome === 'accepted') return;
+      verstecke('knopf-bereich');
+      zeige('android-schritte');
+    });
+  });
+  window.addEventListener('appinstalled', function () {
+    verstecke('knopf-bereich');
+    verstecke('android-schritte');
+    verstecke('nicht-chrome');
+    zeige('fertig');
+  });
+
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function () {});
+})();
+</script>
+</body>
+</html>
